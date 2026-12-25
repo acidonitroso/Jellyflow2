@@ -209,7 +209,7 @@ export function ServerConnectPanel({
                         setServerUrl(e.target.value);
                       }}
                       placeholder="https://jellyfin.tuodominio.it oppure http://192.168.1.50:8096"
-                      className="w-full rounded-lg border border-white/10 bg-[#09090B] py-2.5 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#2563EB] focus:outline-none"
+                      className="w-full rounded-lg border border-white/10 bg-[#09090B] py-2.5 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#FACC15] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                     />
                   </div>
                   <button
@@ -336,7 +336,7 @@ export function ServerConnectPanel({
                           setUsername(e.target.value);
                         }}
                         placeholder="es. marco"
-                        className="w-full rounded-lg border border-white/10 bg-[#09090B] py-2.5 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#2563EB] focus:outline-none"
+                        className="w-full rounded-lg border border-white/10 bg-[#09090B] py-2.5 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#FACC15] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                       />
                     </div>
                   </div>
@@ -361,7 +361,7 @@ export function ServerConnectPanel({
                           setPassword(e.target.value);
                         }}
                         placeholder="Password utente"
-                        className="w-full rounded-lg border border-white/10 bg-[#09090B] py-2.5 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#2563EB] focus:outline-none"
+                        className="w-full rounded-lg border border-white/10 bg-[#09090B] py-2.5 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#FACC15] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                       />
                     </div>
                   </div>
@@ -385,7 +385,7 @@ export function ServerConnectPanel({
                         setApiKey(e.target.value);
                       }}
                       placeholder="Dashboard → Chiavi API"
-                      className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#09090B] px-3 py-2.5 font-mono text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#2563EB] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#09090B] px-3 py-2.5 font-mono text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#FACC15] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                     />
                   </div>
                   <div>
@@ -404,7 +404,7 @@ export function ServerConnectPanel({
                         setUsername(e.target.value);
                       }}
                       placeholder="Primo utente se vuoto"
-                      className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#09090B] px-3 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#2563EB] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#09090B] px-3 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#FACC15] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                     />
                   </div>
                 </div>

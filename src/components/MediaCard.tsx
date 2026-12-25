@@ -34,7 +34,7 @@ export const MediaCard = memo(function MediaCard({
         type="button"
         onClick={() => onOpen(index)}
         data-tv-primary={index === 0 ? 'true' : undefined}
-        className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB] focus-visible:bg-white/[0.03]"
+        className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FACC15] focus-visible:bg-white/[0.03]"
         aria-label={`Apri ${isVideo ? 'video' : 'foto'}: ${item.title}`}
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#18181B]">
@@ -143,7 +143,7 @@ export const MediaCard = memo(function MediaCard({
             ? `Rimuovi ${item.title} dai preferiti`
             : `Aggiungi ${item.title} ai preferiti`
         }
-        className={`absolute left-2 top-2 flex h-10 w-10 items-center justify-center rounded-full transition-[opacity,background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+        className={`absolute left-2 top-2 flex h-10 w-10 items-center justify-center rounded-full transition-[opacity,background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
           item.isFavorite
             ? 'bg-black/75 text-rose-400 opacity-100'
             : 'bg-black/60 text-zinc-200 opacity-0 group-hover:opacity-100 hover:bg-black/80 hover:text-white'

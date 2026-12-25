@@ -68,7 +68,7 @@ export const FilmstripBar = memo(function FilmstripBar({
             data-filmstrip-idx={idx}
             onClick={() => onSelectIndex(idx)}
             aria-label={`Vai a ${entry.title}`}
-            className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-md transition-[transform,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+            className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-md transition-[transform,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] focus-visible:opacity-100 ${
               active
                 ? 'ring-2 ring-[#2563EB] opacity-100 scale-105'
                 : 'opacity-55 hover:opacity-90'

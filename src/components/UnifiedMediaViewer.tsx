@@ -2214,7 +2214,7 @@ export function UnifiedMediaViewer({
               type="button"
               onClick={goPrev}
               aria-label="Elemento precedente"
-              className={`absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/15 transition-opacity duration-150 hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+              className={`absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/15 transition-opacity duration-150 hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
                 chromeVisible
                   ? 'opacity-100 pointer-events-auto'
                   : 'opacity-0 pointer-events-none'
@@ -2229,7 +2229,7 @@ export function UnifiedMediaViewer({
               type="button"
               onClick={goNext}
               aria-label="Elemento successivo"
-              className={`absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/15 transition-opacity duration-150 hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+              className={`absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/15 transition-opacity duration-150 hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
                 chromeVisible
                   ? 'opacity-100 pointer-events-auto'
                   : 'opacity-0 pointer-events-none'
@@ -2576,7 +2576,7 @@ export function UnifiedMediaViewer({
                 <div
                   className={`relative flex flex-1 items-center rounded-md py-1 transition-all ${
                     isRemoteSeekArmed
-                      ? 'bg-[#2563EB]/20 px-2 ring-2 ring-[#60A5FA]'
+                      ? 'bg-[#FACC15]/15 px-2 ring-2 ring-[#FACC15]'
                       : ''
                   }`}
                 >
@@ -2587,7 +2587,7 @@ export function UnifiedMediaViewer({
                   >
                     <div
                       className={`h-full rounded-full ${
-                        isRemoteSeekArmed ? 'bg-[#60A5FA]' : 'bg-[#2563EB]'
+                        isRemoteSeekArmed ? 'bg-[#FACC15]' : 'bg-[#2563EB]'
                       }`}
                       style={{
                         width: `${
@@ -2975,7 +2975,7 @@ export function UnifiedMediaViewer({
                     handleSelectAudioTrack(Number(e.target.value));
                     setShowStreamMenu(false);
                   }}
-                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 text-xs text-zinc-100 focus:border-[#2563EB] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 text-xs text-zinc-100 focus:border-[#FACC15] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                 >
                   {item.audioTracks.map((track) => (
                     <option key={track.index} value={track.index}>
@@ -3061,7 +3061,7 @@ export function UnifiedMediaViewer({
                       onChange={(e) => {
                         handleSelectAudioTrack(Number(e.target.value));
                       }}
-                      className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 text-xs text-zinc-100 focus:border-[#2563EB] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 text-xs text-zinc-100 focus:border-[#FACC15] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                     >
                       {item.audioTracks.map((track) => (
                         <option key={track.index} value={track.index}>

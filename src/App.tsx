@@ -830,7 +830,7 @@ export default function App() {
                     }
                     setActiveSection('library');
                   }}
-                  className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#111114] text-left transition-colors hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                  className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#111114] text-left transition-colors hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                 >
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#18181B]">
                     {album.coverUrl ? (
@@ -1026,7 +1026,7 @@ export default function App() {
                 <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
                   <Search
                     className={`pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 transition-colors ${
-                      isSearchEditing ? 'text-[#60A5FA]' : 'text-zinc-500'
+                      isSearchEditing ? 'text-[#FACC15]' : 'text-zinc-500'
                     }`}
                     aria-hidden="true"
                   />
@@ -1041,10 +1041,10 @@ export default function App() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Cerca titolo o luogo..."
                     aria-label="Cerca nella libreria (premi OK per scrivere)"
-                    className={`w-full rounded-lg border bg-[#111114] py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none transition-all ${
+                    className={`w-full rounded-lg border bg-[#111114] py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] transition-all ${
                       isSearchEditing
-                        ? 'border-[#60A5FA] ring-2 ring-[#2563EB]/40'
-                        : 'border-white/[0.08] focus:border-[#2563EB]'
+                        ? 'border-[#FACC15] ring-2 ring-[#FACC15]/50'
+                        : 'border-white/[0.08] focus:border-[#FACC15]'
                     }`}
                   />
                 </div>
@@ -1058,10 +1058,10 @@ export default function App() {
                     aria-haspopup="listbox"
                     aria-expanded={sortMenuOpen}
                     aria-label="Ordina contenuti (premi OK per aprire)"
-                    className={`inline-flex items-center gap-2 rounded-lg border bg-[#111114] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:text-white focus:outline-none whitespace-nowrap ${
+                    className={`inline-flex items-center gap-2 rounded-lg border bg-[#111114] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] whitespace-nowrap ${
                       sortMenuOpen
-                        ? 'border-[#60A5FA] ring-2 ring-[#2563EB]/40 text-white'
-                        : 'border-white/[0.08] focus:border-[#2563EB]'
+                        ? 'border-[#FACC15] ring-2 ring-[#FACC15]/50 text-white'
+                        : 'border-white/[0.08] focus:border-[#FACC15]'
                     }`}
                   >
                     <span>

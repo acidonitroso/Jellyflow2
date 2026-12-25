@@ -69,7 +69,7 @@ export function GalleryGrid({
                 key={folder.id}
                 type="button"
                 onClick={() => onOpenFolder(folder)}
-                className="group flex items-center gap-3.5 rounded-xl border border-white/[0.08] bg-[#111114] p-3 text-left transition-colors duration-150 hover:border-white/20 hover:bg-[#16161B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                className="group flex items-center gap-3.5 rounded-xl border border-white/[0.08] bg-[#111114] p-3 text-left transition-colors duration-150 hover:border-white/20 hover:bg-[#16161B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
               >
                 <div className="relative h-14 w-16 shrink-0 overflow-hidden rounded-lg bg-[#18181B]">
                   {folder.coverUrl ? (
