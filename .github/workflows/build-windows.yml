@@ -1,0 +1,60 @@
+name: Build Windows EXE (Electron)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install project dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web frontend bundle
+        run: npm run build
+
+      - name: Generate desktop application icons
+        run: node electron/generate-icon.mjs
+
+      - name: Install Electron packager tools
+        run: npm install --save-dev --legacy-peer-deps electron@35 electron-builder@26
+
+      - name: Package Windows Portable and Setup EXE
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win --config electron-builder.yml --publish never
+
+      - name: Publish Windows EXE to GitHub Release (latest)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest \
+              --title "JellyFlow Latest Builds" \
+              --notes "Ultima build automatica di JellyFlow (Windows EXE, Android APK, LG webOS IPK)." \
+              --target "${{ github.ref_name }}" || true
+          fi
+          for attempt in 1 2 3; do
+            if gh release upload latest release/JellyFlow-Portable-*.exe release/JellyFlow-Setup-*.exe --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1

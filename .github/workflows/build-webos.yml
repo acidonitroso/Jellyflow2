@@ -1,0 +1,62 @@
+name: Build LG webOS TV IPK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-webos:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install project dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build LG webOS single-file bundle
+        env:
+          JELLYFLOW_TARGET: webos
+        run: npm run build
+
+      - name: Prepare LG webOS manifest, icons and splash screen
+        run: node webos/prepare-webos.mjs
+
+      - name: Install LG webOS CLI packager
+        run: npm install --no-save --legacy-peer-deps @webos-tools/cli
+
+      - name: Package LG webOS IPK
+        run: |
+          mkdir -p release-webos
+          npx ares-package --no-minify dist-webos -o release-webos
+
+      - name: Publish LG webOS IPK to GitHub Release (latest)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest \
+              --title "JellyFlow Latest Builds" \
+              --notes "Ultima build automatica di JellyFlow (Windows EXE, Android APK, LG webOS IPK)." \
+              --target "${{ github.ref_name }}" || true
+          fi
+          for attempt in 1 2 3; do
+            if gh release upload latest release-webos/*.ipk --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1

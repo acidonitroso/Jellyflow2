@@ -1,0 +1,78 @@
+name: Build Android TV APK (Capacitor)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-tv:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install project dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web frontend for Android TV
+        env:
+          JELLYFLOW_TARGET: android-tv
+        run: npm run build
+
+      - name: Install Capacitor Android tools
+        run: npm install --save-dev --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Create Android project and apply Android TV Leanback settings
+        run: |
+          rm -rf android
+          npx cap add android
+          node android-tv/prepare-android-tv.mjs
+          npx cap sync android
+
+      - name: Build Android TV APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p release-android
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-android/JellyFlow-AndroidTV-1.0.0.apk
+
+      - name: Publish Android APK to GitHub Release (latest)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest \
+              --title "JellyFlow Latest Builds" \
+              --notes "Ultima build automatica di JellyFlow (Windows EXE, Android APK, LG webOS IPK)." \
+              --target "${{ github.ref_name }}" || true
+          fi
+          for attempt in 1 2 3; do
+            if gh release upload latest release-android/JellyFlow-AndroidTV-1.0.0.apk --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1

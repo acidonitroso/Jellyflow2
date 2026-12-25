@@ -1,0 +1,35 @@
+appId: com.jellyflow.desktop
+productName: JellyFlow
+copyright: Copyright © 2026 JellyFlow
+directories:
+  output: release
+  buildResources: build
+asar: true
+npmRebuild: false
+files:
+  - dist/**/*
+  - electron/main.cjs
+  - electron/preload.cjs
+  - package.json
+  - "!node_modules/**/*"
+win:
+  icon: build/icon.ico
+  signAndEditExecutable: false
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+portable:
+  artifactName: JellyFlow-Portable-${version}-x64.exe
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  artifactName: JellyFlow-Setup-${version}-x64.exe

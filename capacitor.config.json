@@ -1,0 +1,13 @@
+{
+  "appId": "com.jellyflow.tv",
+  "appName": "JellyFlow",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#09090B"
+  }
+}

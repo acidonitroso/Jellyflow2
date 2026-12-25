@@ -1,0 +1,8 @@
+{
+  "name": "Remix JellyFlow",
+  "description": "Client moderno ad alte prestazioni per server Jellyfin con riproduzione continua e fluida di foto e video uno dopo l\u0027altro.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
