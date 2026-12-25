@@ -14,8 +14,6 @@ import {
   Info,
   ListVideo,
   Loader2,
-  Maximize2,
-  Minimize2,
   Pause,
   Play,
   Repeat,
@@ -280,13 +278,11 @@ export function UnifiedMediaViewer({
   const photoProgressRef = useRef(0);
   const [zoom, setZoom] = useState(1);
 
-  // Chrome, fullscreen & inspector state
+  // Chrome, always-fullscreen & inspector state
   const [showInfo, setShowInfo] = useState(false);
   const [showStreamMenu, setShowStreamMenu] = useState(false);
-  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
-  const [isPseudoFullscreen, setIsPseudoFullscreen] = useState(false);
-  const isFullscreen = isNativeFullscreen || isPseudoFullscreen;
-  const [fsChromeVisible, setFsChromeVisible] = useState(true);
+  const isFullscreen = true;
+  const [fsChromeVisible, setFsChromeVisible] = useState(false);
   const [isPointerInBottomZone, setIsPointerInBottomZone] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [isBottomPeeking, setIsBottomPeeking] = useState(false);
@@ -404,24 +400,36 @@ export function UnifiedMediaViewer({
     };
   }, [clearFsHideTimer]);
 
-  // Immediately hide all surrounding chrome when entering fullscreen; restore cleanly on exit
+  // Enter native browser fullscreen automatically on open (falling back gracefully to edge-to-edge immersive fullscreen) and exit on close
   useEffect(() => {
     clearFsHideTimer();
-    if (isFullscreen) {
-      fsJustEnteredUntilRef.current = Date.now() + 450;
-      lastPointerPosRef.current = null;
-      setFsChromeVisible(false);
-      setIsPointerInBottomZone(false);
-      setIsBottomPeeking(false);
-      setIsRemoteSeekArmed(false);
-      setShowStreamMenu(false);
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-    } else {
-      setFsChromeVisible(true);
+    fsJustEnteredUntilRef.current = Date.now() + 450;
+    lastPointerPosRef.current = null;
+    setFsChromeVisible(false);
+    setIsPointerInBottomZone(false);
+    setIsBottomPeeking(false);
+    setIsRemoteSeekArmed(false);
+    setShowStreamMenu(false);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
     }
-  }, [isFullscreen, clearFsHideTimer]);
+    try {
+      if (containerRef.current?.requestFullscreen && !document.fullscreenElement) {
+        void containerRef.current.requestFullscreen().catch(() => {});
+      }
+    } catch {
+      // Ignore fullscreen permission errors (e.g. restricted iframes / TV webviews)
+    }
+    return () => {
+      try {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => {});
+        }
+      } catch {
+        // Ignore exit errors
+      }
+    };
+  }, [clearFsHideTimer]);
 
   // Keep fullscreen chrome visible while inspector, stream popover, scrubbing, or remote seek is active
   useEffect(() => {
@@ -1561,32 +1569,16 @@ export function UnifiedMediaViewer({
     showSeekBadge(PLAYBACK_ORDER_META[nextMode].label);
   }, [playbackOrderMode, onChangePlaybackOrderMode, showSeekBadge]);
 
-  const toggleFullscreen = useCallback(async () => {
-    if (isFullscreenRef.current) {
-      setIsPseudoFullscreen(false);
-      try {
-        if (document.fullscreenElement) {
-          await document.exitFullscreen();
-        }
-      } catch {
-        // ignore exit errors
-      }
-      setIsNativeFullscreen(false);
-      return;
-    }
-
+  const handleCloseViewer = useCallback(() => {
     try {
-      if (containerRef.current?.requestFullscreen && !document.fullscreenElement) {
-        await containerRef.current.requestFullscreen();
-        setIsNativeFullscreen(true);
-        setIsPseudoFullscreen(false);
-        return;
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {});
       }
     } catch {
-      // Fallback to in-app immersive fullscreen (iframes / Android TV / webOS)
+      // ignore exit errors
     }
-    setIsPseudoFullscreen(true);
-  }, []);
+    onClose();
+  }, [onClose]);
 
   // Keyboard & TV Remote shortcuts (Android TV + LG webOS)
   useEffect(() => {
@@ -1604,11 +1596,9 @@ export function UnifiedMediaViewer({
       }
 
       // Any keyboard or TV remote press reveals hidden fullscreen chrome temporarily
-      if (isFullscreenRef.current && e.key !== 'f' && e.key !== 'F') {
-        const wakeMs =
-          e.key === 'ArrowDown' || e.key === 'ArrowUp' ? 5500 : 3000;
-        wakeFsChrome(wakeMs);
-      }
+      const wakeMs =
+        e.key === 'ArrowDown' || e.key === 'ArrowUp' ? 5500 : 3000;
+      wakeFsChrome(wakeMs);
 
       const activeEl =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1627,7 +1617,7 @@ export function UnifiedMediaViewer({
         else if (mediaAction === 'pause') setIsPlaying(false);
         else if (mediaAction === 'next') goNext();
         else if (mediaAction === 'prev') goPrev();
-        else if (mediaAction === 'stop') onClose();
+        else if (mediaAction === 'stop') handleCloseViewer();
         return;
       }
 
@@ -1660,11 +1650,7 @@ export function UnifiedMediaViewer({
           curActive?.blur();
           return;
         }
-        if (isFullscreenRef.current) {
-          void toggleFullscreen();
-          return;
-        }
-        onClose();
+        handleCloseViewer();
       };
 
       // Back button (Escape / Backspace / Android Back / LG webOS 461)
@@ -1840,9 +1826,6 @@ export function UnifiedMediaViewer({
       } else if (e.key === 'h' || e.key === 'H') {
         e.preventDefault();
         if (item) onToggleFavorite(item);
-      } else if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault();
-        void toggleFullscreen();
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         cyclePlaybackOrderMode();
@@ -1867,11 +1850,7 @@ export function UnifiedMediaViewer({
         setShowInfo(false);
         return;
       }
-      if (isFullscreenRef.current) {
-        void toggleFullscreen();
-        return;
-      }
-      onClose();
+      handleCloseViewer();
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -1886,7 +1865,7 @@ export function UnifiedMediaViewer({
     item,
     isVideo,
     duration,
-    onClose,
+    handleCloseViewer,
     onToggleFavorite,
     onToggleFilmstrip,
     peekBottomDock,
@@ -1898,22 +1877,9 @@ export function UnifiedMediaViewer({
     effectiveEngine,
     safePlayVideo,
     wakeFsChrome,
-    toggleFullscreen,
     cyclePlaybackOrderMode,
     showSeekBadge,
   ]);
-
-  useEffect(() => {
-    const onFsChange = () => {
-      const nativeActive = Boolean(document.fullscreenElement);
-      setIsNativeFullscreen(nativeActive);
-      if (!nativeActive) {
-        setIsPseudoFullscreen(false);
-      }
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
 
   const handleVideoEnded = useCallback(() => {
     // Video completed naturally: clear saved resume position so re-opening starts at 0:00
@@ -2186,25 +2152,7 @@ export function UnifiedMediaViewer({
 
           <button
             type="button"
-            onClick={() => void toggleFullscreen()}
-            aria-label={isFullscreen ? 'Esci da schermo intero (F)' : 'Schermo intero (F)'}
-            title={isFullscreen ? 'Esci da schermo intero (F)' : 'Schermo intero (F)'}
-            className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors sm:h-10 sm:w-10 ${
-              isFullscreen
-                ? 'bg-[#2563EB]/25 text-white ring-1 ring-[#2563EB]'
-                : 'text-zinc-300 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            {isFullscreen ? (
-              <Minimize2 className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Maximize2 className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
+            onClick={handleCloseViewer}
             aria-label="Chiudi visualizzatore (ESC)"
             className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-zinc-100 transition-colors hover:bg-white/20 sm:h-10 sm:w-10"
           >
@@ -3240,7 +3188,7 @@ export function UnifiedMediaViewer({
             <div className="mt-6 border-t border-white/[0.06] pt-4 text-[11px] text-zinc-500">
               <p className="font-medium text-zinc-400">Tastiera e telecomando TV</p>
               <p className="mt-1.5 leading-relaxed">
-                ← / → Cambia elemento · ↓ Mostra controlli · OK / Spazio Pausa/Play · M Audio · T Miniature · I Dettagli · F Schermo intero · Indietro / ESC Chiudi
+                ← / → Cambia elemento · ↓ Mostra controlli · OK / Spazio Pausa/Play · M Audio · T Miniature · I Dettagli · Indietro / ESC Chiudi
               </p>
             </div>
           </aside>
