@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Download,
   Film,
   Heart,
   Images,
@@ -78,7 +77,6 @@ interface UnifiedMediaViewerProps {
   onChangePlaybackOrderMode: (mode: PlaybackOrderMode) => void;
   onToggleRememberVideoPosition: () => void;
   onToggleFavorite: (item: MediaItem) => void;
-  onDownloadItem?: (item: MediaItem) => void;
 }
 
 type ActiveEngine = 'direct' | 'hls' | 'transcode';
@@ -147,7 +145,6 @@ export function UnifiedMediaViewer({
   onChangePlaybackOrderMode,
   onToggleRememberVideoPosition,
   onToggleFavorite,
-  onDownloadItem,
 }: UnifiedMediaViewerProps) {
   const item = items[currentIndex];
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -2159,23 +2156,6 @@ export function UnifiedMediaViewer({
                 )}
               </button>
             </div>
-          )}
-
-          {onDownloadItem && (
-            <button
-              type="button"
-              onClick={() => {
-                onDownloadItem(item);
-                showSeekBadge(
-                  isVideo ? 'Download video avviato' : 'Download foto avviato'
-                );
-              }}
-              title={isVideo ? 'Scarica video' : 'Scarica foto'}
-              aria-label={isVideo ? 'Scarica video' : 'Scarica foto'}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white sm:h-10 sm:w-10"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-            </button>
           )}
 
           <button

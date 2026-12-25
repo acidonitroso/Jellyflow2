@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Download, Film, Heart, Image as ImageIcon, Play } from 'lucide-react';
+import { Film, Heart, Image as ImageIcon, Play } from 'lucide-react';
 import type { MediaItem } from '../types/media';
 import { formatDuration, formatItalianDate, formatResolutionLabel } from '../utils/formatters';
 
@@ -8,7 +8,6 @@ interface MediaCardProps {
   index: number;
   onOpen: (index: number) => void;
   onToggleFavorite: (item: MediaItem) => void;
-  onDownload?: (item: MediaItem) => void;
 }
 
 export const MediaCard = memo(function MediaCard({
@@ -16,7 +15,6 @@ export const MediaCard = memo(function MediaCard({
   index,
   onOpen,
   onToggleFavorite,
-  onDownload,
 }: MediaCardProps) {
   const [imgError, setImgError] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
@@ -132,48 +130,30 @@ export const MediaCard = memo(function MediaCard({
         </div>
       </button>
 
-      {/* Card quick actions: Favorite + Windows-only Download (skipped by TV D-Pad so arrows jump cleanly between media cards) */}
-      <div className="absolute left-2 top-2 flex items-center gap-1.5">
-        <button
-          type="button"
-          data-tv-skip="true"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite(item);
-          }}
-          aria-label={
-            item.isFavorite
-              ? `Rimuovi ${item.title} dai preferiti`
-              : `Aggiungi ${item.title} ai preferiti`
-          }
-          className={`flex h-10 w-10 items-center justify-center rounded-full transition-[opacity,background-color,color] duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
-            item.isFavorite
-              ? 'bg-black/75 text-rose-400 opacity-100'
-              : 'bg-black/60 text-zinc-200 opacity-0 group-hover:opacity-100 hover:bg-black/80 hover:text-white'
-          }`}
-        >
-          <Heart
-            className={`h-4 w-4 ${item.isFavorite ? 'fill-current' : ''}`}
-            aria-hidden="true"
-          />
-        </button>
-
-        {onDownload && (
-          <button
-            type="button"
-            data-tv-skip="true"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDownload(item);
-            }}
-            title={`Scarica ${isVideo ? 'video' : 'foto'}`}
-            aria-label={`Scarica ${isVideo ? 'video' : 'foto'}: ${item.title}`}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-zinc-200 opacity-0 transition-[opacity,background-color,color] duration-150 group-hover:opacity-100 hover:bg-[#2563EB] hover:text-white focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-          </button>
-        )}
-      </div>
+      {/* Favorite button (40px touch target; skipped by TV D-Pad so arrows jump cleanly between media cards) */}
+      <button
+        type="button"
+        data-tv-skip="true"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleFavorite(item);
+        }}
+        aria-label={
+          item.isFavorite
+            ? `Rimuovi ${item.title} dai preferiti`
+            : `Aggiungi ${item.title} ai preferiti`
+        }
+        className={`absolute left-2 top-2 flex h-10 w-10 items-center justify-center rounded-full transition-[opacity,background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+          item.isFavorite
+            ? 'bg-black/75 text-rose-400 opacity-100'
+            : 'bg-black/60 text-zinc-200 opacity-0 group-hover:opacity-100 hover:bg-black/80 hover:text-white'
+        }`}
+      >
+        <Heart
+          className={`h-4 w-4 ${item.isFavorite ? 'fill-current' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
     </article>
   );
 });

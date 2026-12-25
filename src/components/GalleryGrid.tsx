@@ -10,7 +10,6 @@ interface GalleryGridProps {
   onOpenItem: (index: number) => void;
   onOpenFolder?: (folder: MediaAlbum) => void;
   onToggleFavorite: (item: MediaItem) => void;
-  onDownloadItem?: (item: MediaItem) => void;
 }
 
 const GRID_CLASSES: Record<GridDensity, string> = {
@@ -28,7 +27,6 @@ export function GalleryGrid({
   onOpenItem,
   onOpenFolder,
   onToggleFavorite,
-  onDownloadItem,
 }: GalleryGridProps) {
   const [visibleCount, setVisibleCount] = useState(PAGE_CHUNK);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -112,7 +110,6 @@ export function GalleryGrid({
             index={idx}
             onOpen={onOpenItem}
             onToggleFavorite={onToggleFavorite}
-            onDownload={onDownloadItem}
           />
         ))}
       </div>

@@ -780,10 +780,6 @@ export async function fetchJellyfinMediaItems(
       session,
       `/Items/${dto.Id}/Images/Primary?maxWidth=${onTV ? 1920 : 2560}&quality=${onTV ? 88 : 90}&format=webp${tagParam}`
     );
-    const downloadUrl = buildMediaEndpointUrl(
-      session,
-      `/Items/${dto.Id}/Download`
-    );
 
     const videoStreams = isVideo
       ? buildJellyfinVideoStreamUrls(
@@ -808,7 +804,6 @@ export async function fetchJellyfinMediaItems(
       durationSec,
       thumbnailUrl,
       fullUrl,
-      downloadUrl,
       mediaSourceId: source?.Id,
       videoDirectUrl: videoStreams?.directUrl,
       videoHlsUrl: videoStreams?.hlsUrl,

@@ -53,8 +53,6 @@ export interface MediaItem {
   durationSec?: number; // present for video
   thumbnailUrl: string;
   fullUrl: string;
-  /** Original file download URL (Jellyfin /Items/{id}/Download) */
-  downloadUrl?: string;
   /** Jellyfin media source identifier for multi-track & HLS streaming */
   mediaSourceId?: string;
   /** Primary playable stream URL (Direct Play for Jellyfin or blob URL for local) */
