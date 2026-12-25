@@ -279,7 +279,6 @@ export function UnifiedMediaViewer({
   const [photoProgress, setPhotoProgress] = useState(0);
   const photoProgressRef = useRef(0);
   const [zoom, setZoom] = useState(1);
-  const [imgLoaded, setImgLoaded] = useState(false);
 
   // Chrome, fullscreen & inspector state
   const [showInfo, setShowInfo] = useState(false);
@@ -955,7 +954,6 @@ export function UnifiedMediaViewer({
     setPhotoProgress(0);
     photoProgressRef.current = 0;
     setZoom(1);
-    setImgLoaded(false);
     isPlayingRef.current = true;
     setIsPlaying(true);
     setIsBuffering(Boolean(item?.kind === 'video' && item?.origin !== 'demo'));
@@ -2528,19 +2526,18 @@ export function UnifiedMediaViewer({
                 src={item.fullUrl}
                 alt={item.title}
                 referrerPolicy="no-referrer"
-                onLoad={() => setImgLoaded(true)}
-                style={{ transform: `scale(${zoom})` }}
+                style={zoom !== 1 ? { transform: `scale(${zoom})` } : undefined}
                 className={`${
                   isFullscreen
                     ? 'h-[100dvh] w-full max-h-[100dvh] max-w-full rounded-none'
                     : 'max-h-full max-w-full sm:max-h-[calc(100vh-104px)] sm:max-w-[94vw] rounded-lg shadow-2xl'
-                } object-contain transition-all duration-200 ease-out ${
+                } object-contain opacity-100 transition-transform duration-200 ease-out ${
                   hideCursor
                     ? 'cursor-none'
                     : zoom > 1
                     ? 'cursor-zoom-out'
                     : 'cursor-zoom-in'
-                } ${imgLoaded ? 'opacity-100' : 'opacity-50'}`}
+                }`}
               />
             </div>
           )}
