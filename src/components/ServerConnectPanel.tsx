@@ -21,9 +21,7 @@ import {
 } from '../services/jellyfinApi';
 import type { ConnectionMode, JellyfinSession } from '../types/media';
 import type { SavedServerCredentials } from '../utils/credentialVault';
-import { isStandaloneDirectTVApp, isTVPlatform } from '../utils/tvNavigation';
-import type { TvPairingPayload } from '../utils/tvPairing';
-import { TvQrAccessCard } from './TvQrAccessCard';
+import { isStandaloneDirectTVApp } from '../utils/tvNavigation';
 
 interface ServerConnectPanelProps {
   session: JellyfinSession | null;
@@ -49,7 +47,6 @@ export function ServerConnectPanel({
   onUseDemo,
 }: ServerConnectPanelProps) {
   const isDirectOnlyTv = isStandaloneDirectTVApp();
-  const isOnTV = isTVPlatform();
   const userEditedRef = useRef(false);
   const [serverUrl, setServerUrl] = useState(savedCredentials?.serverUrl || initialServerUrl);
   const [connectionMode, setConnectionMode] = useState<ConnectionMode>(
@@ -148,72 +145,6 @@ export function ServerConnectPanel({
     } finally {
       setConnecting(false);
     }
-  };
-
-  const handlePhoneQrPayload = async (payload: TvPairingPayload) => {
-    const clean = normalizeServerUrl(payload.serverUrl);
-    if (!clean) {
-      throw new Error('Indirizzo server non valido.');
-    }
-    userEditedRef.current = true;
-    setServerUrl(clean);
-    setAuthTab(payload.authTab);
-    setUsername(payload.username);
-    setPassword(payload.password);
-    setApiKey(payload.apiKey);
-    setErrorMsg(null);
-    setConnecting(true);
-
-    try {
-      const targetMode: ConnectionMode = isDirectOnlyTv ? 'direct' : connectionMode;
-      const nextSession =
-        payload.authTab === 'password'
-          ? await authenticateWithPassword(
-              clean,
-              payload.username.trim(),
-              payload.password,
-              targetMode
-            )
-          : await authenticateWithApiKey(
-              clean,
-              payload.apiKey.trim(),
-              payload.username.trim(),
-              targetMode
-            );
-
-      if (nextSession.connectionMode !== connectionMode && !isDirectOnlyTv) {
-        setConnectionMode(nextSession.connectionMode);
-      }
-
-      onConnected(nextSession, {
-        serverUrl: clean,
-        username:
-          payload.authTab === 'password'
-            ? payload.username.trim() || nextSession.username
-            : nextSession.username,
-        password: payload.authTab === 'password' ? payload.password : '',
-        apiKey: payload.authTab === 'apikey' ? payload.apiKey.trim() : '',
-        authTab: payload.authTab,
-        mode: nextSession.connectionMode,
-      });
-    } finally {
-      setConnecting(false);
-    }
-  };
-
-  const handleQuickConnectSuccess = (nextSession: JellyfinSession) => {
-    userEditedRef.current = true;
-    setServerUrl(nextSession.serverUrl);
-    setUsername(nextSession.username);
-    setErrorMsg(null);
-    onConnected(nextSession, {
-      serverUrl: nextSession.serverUrl,
-      username: nextSession.username,
-      password: '',
-      apiKey: nextSession.accessToken,
-      authTab: 'apikey',
-      mode: nextSession.connectionMode,
-    });
   };
 
   return (
@@ -527,18 +458,8 @@ export function ServerConnectPanel({
           </div>
         </div>
 
-        {/* Right Column: TV QR Quick Access + Performance Highlights */}
+        {/* Right Column: Performance & Security Highlights */}
         <div className="space-y-6 lg:col-span-5">
-          {!session && (
-            <TvQrAccessCard
-              serverUrl={serverUrl}
-              connectionMode={connectionMode}
-              autoStartPhoneQr={isOnTV}
-              onPhonePayloadReceived={handlePhoneQrPayload}
-              onQuickConnectSuccess={handleQuickConnectSuccess}
-            />
-          )}
-
           <div className="rounded-2xl border border-white/[0.08] bg-[#111114] p-6">
             <h2 className="font-display text-lg font-semibold text-white">
               Cosa migliora rispetto all’app Jellyfin
