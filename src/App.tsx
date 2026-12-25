@@ -20,6 +20,7 @@ import {
 import { GalleryGrid } from './components/GalleryGrid';
 import { ServerConnectPanel } from './components/ServerConnectPanel';
 import { TopBar } from './components/TopBar';
+import { TvPairPhoneView } from './components/TvPairPhoneView';
 import { UnifiedMediaViewer } from './components/UnifiedMediaViewer';
 import { DEMO_ALBUMS, DEMO_ITEMS } from './data/demoLibrary';
 import {
@@ -57,6 +58,10 @@ import {
   moveSpatialFocus,
   triggerWebOSBack,
 } from './utils/tvNavigation';
+import {
+  parseTvPairFromLocation,
+  type ParsedTvPairLink,
+} from './utils/tvPairing';
 
 const PREFS_KEY = 'jellyflow_prefs_v1';
 
@@ -122,6 +127,10 @@ function loadPrefs(): StoredPrefs {
 }
 
 export default function App() {
+  const [tvPairLink, setTvPairLink] = useState<ParsedTvPairLink | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return parseTvPairFromLocation(window.location.search, window.location.hash);
+  });
   const initialPrefs = useMemo(() => loadPrefs(), []);
 
   // Non-sensitive user preferences
@@ -725,6 +734,22 @@ export default function App() {
     : activeSection === 'favorites'
     ? 'Preferiti'
     : albumsList.find((a) => a.id === selectedDemoAlbumId)?.name || 'Tutta la raccolta';
+
+  if (tvPairLink) {
+    return (
+      <TvPairPhoneView
+        link={tvPairLink}
+        onExitToApp={() => {
+          setTvPairLink(null);
+          try {
+            window.history.replaceState(null, '', window.location.pathname || '/');
+          } catch {
+            // ignore history restrictions
+          }
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#09090B] text-[#F4F4F5]">

@@ -1,5 +1,6 @@
 import express, { type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import path from 'node:path';
@@ -13,6 +14,10 @@ const ALLOWED_JELLYFIN_PATHS: RegExp[] = [
   /^\/System\/Info\/Public$/,
   /^\/Users$/,
   /^\/Users\/AuthenticateByName$/,
+  /^\/Users\/AuthenticateWithQuickConnect$/,
+  /^\/QuickConnect\/Enabled$/,
+  /^\/QuickConnect\/Initiate$/,
+  /^\/QuickConnect\/Connect$/,
   /^\/Users\/[a-zA-Z0-9-]{1,64}\/Views$/,
   /^\/Users\/[a-zA-Z0-9-]{1,64}\/Items$/,
   /^\/Users\/[a-zA-Z0-9-]{1,64}\/Items\/[a-zA-Z0-9-]{1,64}$/,
@@ -22,6 +27,66 @@ const ALLOWED_JELLYFIN_PATHS: RegExp[] = [
   /^\/Videos\/[a-zA-Z0-9-]{1,64}\/stream(\.mp4|\.webm)?$/,
   /^\/Videos\/[a-zA-Z0-9-]{1,64}\/[a-zA-Z0-9/_-]{1,128}\.(m3u8|ts|mp4|m4s)$/,
 ];
+
+// Ephemeral in-memory E2EE TV QR pairing store (server never sees plaintext or decryption key)
+interface TvPairRecord {
+  pairId: string;
+  readToken: string;
+  writeToken: string;
+  createdAt: number;
+  expiresAt: number;
+  status: 'pending' | 'ready';
+  iv?: string;
+  ciphertext?: string;
+}
+
+const TV_PAIR_TTL_MS = 5 * 60 * 1000;
+const TV_PAIR_MAX_SESSIONS = 500;
+const tvPairSessions = new Map<string, TvPairRecord>();
+const tvPairCreateRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function cleanupExpiredTvPairs(now = Date.now()): void {
+  for (const [id, rec] of tvPairSessions.entries()) {
+    if (rec.expiresAt <= now) {
+      tvPairSessions.delete(id);
+    }
+  }
+  for (const [ip, bucket] of tvPairCreateRateMap.entries()) {
+    if (bucket.resetAt <= now) {
+      tvPairCreateRateMap.delete(ip);
+    }
+  }
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+function applyTvPairOriginHeader(req: Request, res: Response): void {
+  const origin = req.headers.origin;
+  if (!origin) return;
+  // Allow only trusted local TV app origins (Capacitor Android TV / loopback) — never wildcard '*'
+  if (
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(origin) ||
+    /^capacitor:\/\/localhost$/i.test(origin)
+  ) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
+}
+
+function extractBearerToken(req: Request): string {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return '';
+  return auth.slice(7).trim();
+}
 
 function isPrivateOrReservedIPv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
@@ -314,6 +379,156 @@ async function startServer() {
   // Secure Jellyfin proxy endpoints (JSON API + range-capable media streams)
   app.all('/api/jellyfin/proxy', handleProxyRequest);
   app.get('/api/jellyfin/stream', handleProxyRequest);
+
+  // Ephemeral E2EE TV QR Pairing endpoints (key never leaves TV/Phone via URL #fragment)
+  app.options('/api/tv-pair/*', (req, res) => {
+    applyTvPairOriginHeader(req, res);
+    res.status(204).end();
+  });
+
+  app.post('/api/tv-pair/session', (req, res) => {
+    applyTvPairOriginHeader(req, res);
+    const now = Date.now();
+    cleanupExpiredTvPairs(now);
+
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const bucket = tvPairCreateRateMap.get(clientIp);
+    if (bucket && bucket.resetAt > now && bucket.count >= 25) {
+      res.status(429).json({
+        error: 'Troppe richieste di abbinamento QR. Riprova tra un minuto.',
+      });
+      return;
+    }
+    if (!bucket || bucket.resetAt <= now) {
+      tvPairCreateRateMap.set(clientIp, { count: 1, resetAt: now + 60_000 });
+    } else {
+      bucket.count += 1;
+    }
+
+    if (tvPairSessions.size >= TV_PAIR_MAX_SESSIONS) {
+      const oldestKey = tvPairSessions.keys().next().value;
+      if (oldestKey) tvPairSessions.delete(oldestKey);
+    }
+
+    const pairId = crypto.randomBytes(12).toString('hex');
+    const readToken = crypto.randomBytes(24).toString('hex');
+    const writeToken = crypto.randomBytes(16).toString('hex');
+    const expiresAt = now + TV_PAIR_TTL_MS;
+
+    tvPairSessions.set(pairId, {
+      pairId,
+      readToken,
+      writeToken,
+      createdAt: now,
+      expiresAt,
+      status: 'pending',
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ pairId, readToken, writeToken, expiresAt });
+  });
+
+  app.post('/api/tv-pair/session/:pairId', (req, res) => {
+    applyTvPairOriginHeader(req, res);
+    const now = Date.now();
+    cleanupExpiredTvPairs(now);
+
+    const pairId = String(req.params.pairId || '');
+    if (!/^[a-f0-9]{24}$/i.test(pairId)) {
+      res.status(400).json({ error: 'Identificativo QR non valido.' });
+      return;
+    }
+
+    const record = tvPairSessions.get(pairId);
+    if (!record || record.expiresAt <= now) {
+      tvPairSessions.delete(pairId);
+      res.status(404).json({ error: 'Sessione QR scaduta. Genera un nuovo codice sulla TV.' });
+      return;
+    }
+
+    if (record.status !== 'pending') {
+      res.status(409).json({ error: 'Questo codice QR è già stato utilizzato.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const writeToken = typeof body?.writeToken === 'string' ? body.writeToken.trim() : '';
+    const iv = typeof body?.iv === 'string' ? body.iv.trim() : '';
+    const ciphertext = typeof body?.ciphertext === 'string' ? body.ciphertext.trim() : '';
+
+    if (!timingSafeHexEqual(writeToken, record.writeToken)) {
+      res.status(403).json({ error: 'Token di scrittura QR non valido.' });
+      return;
+    }
+
+    if (
+      !/^[A-Za-z0-9_-]{16,32}$/.test(iv) ||
+      !/^[A-Za-z0-9_-]{24,8192}$/.test(ciphertext)
+    ) {
+      res.status(400).json({ error: 'Payload cifrato non valido.' });
+      return;
+    }
+
+    record.iv = iv;
+    record.ciphertext = ciphertext;
+    record.status = 'ready';
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
+  app.get('/api/tv-pair/session/:pairId', (req, res) => {
+    applyTvPairOriginHeader(req, res);
+    const now = Date.now();
+    cleanupExpiredTvPairs(now);
+
+    const pairId = String(req.params.pairId || '');
+    if (!/^[a-f0-9]{24}$/i.test(pairId)) {
+      res.status(400).json({ error: 'Identificativo QR non valido.' });
+      return;
+    }
+
+    const record = tvPairSessions.get(pairId);
+    if (!record || record.expiresAt <= now) {
+      tvPairSessions.delete(pairId);
+      res.status(404).json({ status: 'expired' });
+      return;
+    }
+
+    const readToken = extractBearerToken(req);
+    if (!timingSafeHexEqual(readToken, record.readToken)) {
+      res.status(403).json({ error: 'Autorizzazione sessione QR non valida.' });
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    if (record.status === 'ready' && record.iv && record.ciphertext) {
+      const payload = {
+        status: 'ready' as const,
+        iv: record.iv,
+        ciphertext: record.ciphertext,
+      };
+      // Strictly one-time burn-on-read
+      tvPairSessions.delete(pairId);
+      res.json(payload);
+      return;
+    }
+
+    res.json({ status: 'pending', expiresAt: record.expiresAt });
+  });
+
+  app.delete('/api/tv-pair/session/:pairId', (req, res) => {
+    applyTvPairOriginHeader(req, res);
+    const pairId = String(req.params.pairId || '');
+    const record = tvPairSessions.get(pairId);
+    if (record) {
+      const readToken = extractBearerToken(req);
+      if (timingSafeHexEqual(readToken, record.readToken)) {
+        tvPairSessions.delete(pairId);
+      }
+    }
+    res.status(204).end();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
