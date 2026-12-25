@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Play } from 'lucide-react';
 import type { NavSection } from '../types/media';
 
@@ -15,7 +16,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string }> = [
   { id: 'server', label: 'Server' },
 ];
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   activeSection,
   onSelectSection,
   onStartSequence,
@@ -24,7 +25,7 @@ export function TopBar({
   return (
     <header
       data-tv-sticky-header="true"
-      className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#09090B]/92 backdrop-blur-md"
+      className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#09090B]/96"
     >
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between px-3 sm:h-16 sm:flex-nowrap sm:gap-8 sm:px-6 lg:px-8">
         {/* Zone 1: Single-element Brand wordmark */}
@@ -81,4 +82,4 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});

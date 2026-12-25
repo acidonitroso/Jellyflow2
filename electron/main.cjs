@@ -197,6 +197,7 @@ async function handleDesktopProxy(req, res, parsedReqUrl) {
       'content-type',
       'content-length',
       'content-range',
+      'content-disposition',
       'accept-ranges',
       'cache-control',
       'etag',
@@ -289,6 +290,16 @@ function startLocalAppServer(distDir) {
 
 let localServer = null;
 let mainWindow = null;
+const pendingDownloadFilenames = new Map();
+
+function sanitizeDesktopFilename(raw) {
+  const cleaned = String(raw || '')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/g, '');
+  return (cleaned || 'jellyflow-media').slice(0, 120);
+}
 
 async function createWindow() {
   const distDir = path.join(__dirname, '..', 'dist');
@@ -321,6 +332,17 @@ async function createWindow() {
       // ignore invalid URLs
     }
     return { action: 'deny' };
+  });
+
+  mainWindow.webContents.session.on('will-download', (_event, downloadItem) => {
+    const url = downloadItem.getURL();
+    const suggested = pendingDownloadFilenames.get(url);
+    if (suggested) {
+      pendingDownloadFilenames.delete(url);
+      downloadItem.setSaveDialogOptions({
+        defaultPath: suggested,
+      });
+    }
   });
 
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
@@ -392,6 +414,30 @@ function registerCredentialIpc() {
       if (fs.existsSync(filePath)) {
         fs.unlinkSync(filePath);
       }
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  ipcMain.handle('jellyflow:download', (event, payload) => {
+    if (!isAllowedIpcSender(event)) return false;
+    if (process.platform !== 'win32') return false;
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (!payload || typeof payload !== 'object') return false;
+    try {
+      const parsed = new URL(String(payload.url || '').trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return false;
+      }
+      const targetUrl = parsed.toString();
+      if (typeof payload.filename === 'string' && payload.filename.trim()) {
+        pendingDownloadFilenames.set(
+          targetUrl,
+          sanitizeDesktopFilename(payload.filename)
+        );
+      }
+      mainWindow.webContents.downloadURL(targetUrl);
       return true;
     } catch {
       return false;

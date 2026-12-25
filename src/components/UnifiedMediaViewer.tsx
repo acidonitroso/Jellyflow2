@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Download,
   Film,
   Heart,
   Images,
@@ -56,6 +57,7 @@ import {
   saveVideoPosition,
 } from '../utils/videoResumeStore';
 import { DemoCinemaPlayer } from './DemoCinemaPlayer';
+import { FilmstripBar } from './FilmstripBar';
 
 interface UnifiedMediaViewerProps {
   items: MediaItem[];
@@ -76,6 +78,7 @@ interface UnifiedMediaViewerProps {
   onChangePlaybackOrderMode: (mode: PlaybackOrderMode) => void;
   onToggleRememberVideoPosition: () => void;
   onToggleFavorite: (item: MediaItem) => void;
+  onDownloadItem?: (item: MediaItem) => void;
 }
 
 type ActiveEngine = 'direct' | 'hls' | 'transcode';
@@ -144,6 +147,7 @@ export function UnifiedMediaViewer({
   onChangePlaybackOrderMode,
   onToggleRememberVideoPosition,
   onToggleFavorite,
+  onDownloadItem,
 }: UnifiedMediaViewerProps) {
   const item = items[currentIndex];
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -273,10 +277,20 @@ export function UnifiedMediaViewer({
   mutedRef.current = muted;
   playbackRateRef.current = playbackRate;
 
-  // Photo-specific state
-  const [photoProgress, setPhotoProgress] = useState(0);
+  // Photo-specific state (progress bar driven via GPU scaleX ref; integer countdown updates at 1Hz)
+  const [photoRemainingSec, setPhotoRemainingSec] = useState(photoDurationSec);
   const photoProgressRef = useRef(0);
+  const progressBarFillRef = useRef<HTMLDivElement | null>(null);
+  const preloadedImagesCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const [zoom, setZoom] = useState(1);
+
+  const setProgressBarRatio = useCallback((ratio: number) => {
+    const fill = progressBarFillRef.current;
+    if (fill) {
+      const clamped = Math.max(0, Math.min(1, ratio));
+      fill.style.transform = `scaleX(${clamped})`;
+    }
+  }, []);
 
   // Chrome, always-fullscreen & inspector state
   const [showInfo, setShowInfo] = useState(false);
@@ -779,8 +793,9 @@ export function UnifiedMediaViewer({
     pendingSeekRef.current = null;
     seekingUntilRef.current = 0;
     setCurrentTime(0);
-    setPhotoProgress(0);
     photoProgressRef.current = 0;
+    setPhotoRemainingSec(photoDurationSec);
+    setProgressBarRatio(0);
     isPlayingRef.current = true;
     setIsPlaying(true);
 
@@ -959,15 +974,24 @@ export function UnifiedMediaViewer({
     setDuration(item?.durationSec || 0);
     setVideoError(null);
     setAutoplayMutedNotice(false);
-    setPhotoProgress(0);
     photoProgressRef.current = 0;
+    setPhotoRemainingSec(photoDurationSec);
+    setProgressBarRatio(0);
     setZoom(1);
     isPlayingRef.current = true;
     setIsPlaying(true);
     setIsBuffering(Boolean(item?.kind === 'video' && item?.origin !== 'demo'));
     setShowStreamMenu(false);
     setIsRemoteSeekArmed(false);
-  }, [currentIndex, item?.id, item?.durationSec, item?.kind, item?.origin, currentResumeKey]);
+  }, [currentIndex, item?.id, item?.durationSec, item?.kind, item?.origin, currentResumeKey, photoDurationSec, setProgressBarRatio]);
+
+  useEffect(() => {
+    if (!isVideo) {
+      setPhotoRemainingSec(
+        Math.max(1, Math.ceil(photoDurationSec * (1 - photoProgressRef.current)))
+      );
+    }
+  }, [isVideo, photoDurationSec]);
 
   // Capture exact playback position across Direct, HLS, and Transcode MP4 (survives double-fallback or errored video elements)
   const getExactPlaybackPosition = useCallback(() => {
@@ -1056,7 +1080,7 @@ export function UnifiedMediaViewer({
     [item, preferredStreamMode, prepareResumeForEngine]
   );
 
-  // Predictive Lookahead Preloader (preloads upcoming photo/video including shuffle target)
+  // Predictive Lookahead Preloader with bounded LRU decoded image cache (instant photo switches on TV)
   useEffect(() => {
     if (!items.length) return;
     const candidateIndices =
@@ -1070,45 +1094,56 @@ export function UnifiedMediaViewer({
     const uniqueIndices = Array.from(new Set(candidateIndices)).filter(
       (idx) => idx !== currentIndex
     );
-    const preloadedImages: HTMLImageElement[] = [];
+    const cache = preloadedImagesCacheRef.current;
 
     for (const idx of uniqueIndices) {
       const target = items[idx];
       if (!target) continue;
       const url = target.kind === 'photo' ? target.fullUrl : target.thumbnailUrl;
-      if (url) {
+      if (!url) continue;
+
+      const existing = cache.get(url);
+      if (existing) {
+        cache.delete(url);
+        cache.set(url, existing);
+      } else {
         const img = new Image();
         img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
         img.src = url;
-        preloadedImages.push(img);
+        if (typeof img.decode === 'function') {
+          img.decode().catch(() => {});
+        }
+        cache.set(url, img);
       }
     }
 
-    return () => {
-      preloadedImages.length = 0;
-    };
+    while (cache.size > 6) {
+      const oldestKey = cache.keys().next().value;
+      if (!oldestKey) break;
+      cache.delete(oldestKey);
+    }
   }, [currentIndex, items, playbackOrderMode, nextShuffleIndex]);
 
-  // Keep active thumbnail centered horizontally inside the bottom filmstrip
-  // Uses strip.scrollTo (never scrollIntoView) so ancestor stage containers NEVER jump vertically
   useEffect(() => {
-    if (!showFilmstrip || !bottomDockVisible) return;
-    const strip = filmstripRef.current;
-    if (!strip) return;
-    const activeEl = strip.querySelector<HTMLElement>(
-      `[data-filmstrip-idx="${currentIndex}"]`
-    );
-    if (activeEl) {
-      const targetLeft = Math.max(
-        0,
-        activeEl.offsetLeft - (strip.clientWidth - activeEl.offsetWidth) / 2
-      );
-      strip.scrollTo({
-        left: targetLeft,
-        behavior: 'smooth',
-      });
-    }
-  }, [currentIndex, showFilmstrip, bottomDockVisible]);
+    const cache = preloadedImagesCacheRef.current;
+    return () => {
+      cache.clear();
+    };
+  }, []);
+
+  const handleFilmstripSelect = useCallback(
+    (idx: number) => {
+      if (playbackOrderMode === 'shuffle' && idx !== currentIndex) {
+        shuffleHistoryRef.current.push(currentIndex);
+        if (shuffleHistoryRef.current.length > 200) {
+          shuffleHistoryRef.current.shift();
+        }
+      }
+      onChangeIndex(idx);
+    },
+    [playbackOrderMode, currentIndex, onChangeIndex]
+  );
 
   // Runtime automatic fallback escalation: Direct -> HLS -> Transcode MP4 (always preserving playback position)
   const triggerPlaybackFallback = useCallback(
@@ -1381,10 +1416,14 @@ export function UnifiedMediaViewer({
       const elapsed = ts - startTimestamp;
       const ratio = Math.min(1, elapsed / totalMs);
       photoProgressRef.current = ratio;
-      setPhotoProgress(ratio);
+      setProgressBarRatio(ratio);
+
+      const nextRemaining = Math.max(1, Math.ceil((totalMs - elapsed) / 1000));
+      setPhotoRemainingSec((prev) => (prev === nextRemaining ? prev : nextRemaining));
 
       if (ratio >= 1) {
         photoProgressRef.current = 0;
+        setProgressBarRatio(0);
         goNext();
         return;
       }
@@ -1403,6 +1442,7 @@ export function UnifiedMediaViewer({
     photoDurationSec,
     playbackOrderMode,
     goNext,
+    setProgressBarRatio,
   ]);
 
   const showSeekBadge = useCallback((label: string) => {
@@ -1939,11 +1979,8 @@ export function UnifiedMediaViewer({
       ? nextItem.videoDirectUrl
       : null;
 
-  const progressRatio = isVideo
-    ? duration > 0
-      ? Math.min(1, currentTime / duration)
-      : 0
-    : photoProgress;
+  const videoProgressRatio =
+    isVideo && duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
   const engineLabel = isDemoVideo
     ? 'Demo Cinema 60fps'
@@ -2040,9 +2077,9 @@ export function UnifiedMediaViewer({
         }
       }}
     >
-      {/* Top continuous progress hairline */}
+      {/* Top continuous progress hairline (GPU-composited scaleX, zero layout thrash) */}
       <div
-        className={`h-[2px] w-full bg-white/10 transition-opacity duration-300 ${
+        className={`h-[2px] w-full bg-white/10 transition-opacity duration-150 ${
           isFullscreen
             ? chromeVisible
               ? 'absolute inset-x-0 top-0 z-40 opacity-100'
@@ -2051,8 +2088,11 @@ export function UnifiedMediaViewer({
         }`}
       >
         <div
-          className="h-full bg-[#2563EB] transition-[width] duration-75 ease-linear"
-          style={{ width: `${Math.round(progressRatio * 100)}%` }}
+          ref={progressBarFillRef}
+          className="h-full w-full origin-left bg-[#2563EB] will-change-transform"
+          style={{
+            transform: `scaleX(${isVideo ? videoProgressRatio : photoProgressRef.current})`,
+          }}
         />
       </div>
 
@@ -2060,7 +2100,7 @@ export function UnifiedMediaViewer({
       <div
         ref={topToolbarRef}
         data-tv-no-scroll="true"
-        className={`flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#09090B]/90 px-3 py-2 backdrop-blur-md transition-all duration-300 ease-out sm:gap-4 sm:px-6 sm:py-3 ${
+        className={`flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#09090B]/95 px-3 py-2 transition-[transform,opacity] duration-150 ease-out will-change-transform sm:gap-4 sm:px-6 sm:py-3 ${
           isFullscreen
             ? chromeVisible
               ? 'absolute inset-x-0 top-[2px] z-30 translate-y-0 opacity-100 pointer-events-auto'
@@ -2121,6 +2161,23 @@ export function UnifiedMediaViewer({
             </div>
           )}
 
+          {onDownloadItem && (
+            <button
+              type="button"
+              onClick={() => {
+                onDownloadItem(item);
+                showSeekBadge(
+                  isVideo ? 'Download video avviato' : 'Download foto avviato'
+                );
+              }}
+              title={isVideo ? 'Scarica video' : 'Scarica foto'}
+              aria-label={isVideo ? 'Scarica video' : 'Scarica foto'}
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white sm:h-10 sm:w-10"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onToggleFavorite(item)}
@@ -2177,7 +2234,7 @@ export function UnifiedMediaViewer({
               type="button"
               onClick={goPrev}
               aria-label="Elemento precedente"
-              className={`absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm ring-1 ring-white/15 transition-all duration-300 hover:scale-105 hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+              className={`absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/15 transition-opacity duration-150 hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
                 chromeVisible
                   ? 'opacity-100 pointer-events-auto'
                   : 'opacity-0 pointer-events-none'
@@ -2192,7 +2249,7 @@ export function UnifiedMediaViewer({
               type="button"
               onClick={goNext}
               aria-label="Elemento successivo"
-              className={`absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm ring-1 ring-white/15 transition-all duration-300 hover:scale-105 hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+              className={`absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/15 transition-opacity duration-150 hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
                 chromeVisible
                   ? 'opacity-100 pointer-events-auto'
                   : 'opacity-0 pointer-events-none'
@@ -2437,7 +2494,7 @@ export function UnifiedMediaViewer({
 
                 {isBuffering && !videoError && (
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <div className="inline-flex items-center gap-2 rounded-lg bg-black/70 px-3.5 py-2 text-xs font-medium text-zinc-100 backdrop-blur-sm ring-1 ring-white/15">
+                    <div className="inline-flex items-center gap-2 rounded-lg bg-[#09090B]/92 px-3.5 py-2 text-xs font-medium text-zinc-100 ring-1 ring-white/15">
                       <Loader2 className="h-4 w-4 animate-spin text-[#2563EB]" aria-hidden="true" />
                       <span>Avvio video ({engineShortLabel})...</span>
                     </div>
@@ -2452,7 +2509,7 @@ export function UnifiedMediaViewer({
                       setAutoplayMutedNotice(false);
                       if (videoRef.current) videoRef.current.muted = false;
                     }}
-                    className={`absolute right-4 inline-flex items-center gap-2 rounded-lg bg-black/75 px-3 py-2 text-xs font-medium text-white backdrop-blur-md ring-1 ring-white/20 hover:bg-black ${
+                    className={`absolute right-4 inline-flex items-center gap-2 rounded-lg bg-[#09090B]/92 px-3 py-2 text-xs font-medium text-white ring-1 ring-white/20 hover:bg-black ${
                       isFullscreen ? 'top-20' : 'top-4'
                     }`}
                   >
@@ -2473,13 +2530,14 @@ export function UnifiedMediaViewer({
                 key={item.id}
                 src={item.fullUrl}
                 alt={item.title}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 style={zoom !== 1 ? { transform: `scale(${zoom})` } : undefined}
                 className={`${
                   isFullscreen
                     ? 'h-[100dvh] w-full max-h-[100dvh] max-w-full rounded-none'
                     : 'max-h-full max-w-full sm:max-h-[calc(100vh-104px)] sm:max-w-[94vw] rounded-lg shadow-2xl'
-                } object-contain opacity-100 transition-transform duration-200 ease-out ${
+                } object-contain opacity-100 transition-transform duration-150 ease-out ${
                   hideCursor
                     ? 'cursor-none'
                     : zoom > 1
@@ -2509,7 +2567,7 @@ export function UnifiedMediaViewer({
                 isFullscreen && chromeVisible ? 'top-20' : 'top-6'
               }`}
             >
-              <div className="max-w-[calc(100vw-24px)] rounded-lg bg-black/80 px-4 py-2 text-center font-mono text-sm font-medium tabular-nums text-white backdrop-blur-md ring-1 ring-white/20 shadow-xl">
+              <div className="max-w-[calc(100vw-24px)] rounded-lg bg-[#09090B]/95 px-4 py-2 text-center font-mono text-sm font-medium tabular-nums text-white ring-1 ring-white/20 shadow-xl">
                 {seekBadge}
               </div>
             </div>
@@ -2522,7 +2580,7 @@ export function UnifiedMediaViewer({
             onMouseEnter={() => {
               if (!isFullscreenRef.current) setIsPointerInBottomZone(true);
             }}
-            className={`absolute inset-x-0 bottom-0 z-20 border-t border-white/[0.08] bg-gradient-to-t from-[#050507]/95 via-[#09090B]/92 to-[#09090B]/85 px-3 pb-2.5 pt-2 backdrop-blur-md transition-all duration-300 ease-out sm:px-6 sm:pb-3 sm:pt-2.5 ${
+            className={`absolute inset-x-0 bottom-0 z-20 border-t border-white/[0.08] bg-[#09090B]/95 px-3 pb-2.5 pt-2 transition-[transform,opacity] duration-150 ease-out will-change-transform sm:px-6 sm:pb-3 sm:pt-2.5 ${
               bottomDockVisible
                 ? 'translate-y-0 opacity-100 pointer-events-auto'
                 : 'translate-y-full opacity-0 pointer-events-none'
@@ -2717,10 +2775,7 @@ export function UnifiedMediaViewer({
                       ? 'Ripetizione singolo attiva'
                       : autoAdvance
                       ? isPlaying
-                        ? `Prossimo tra ${Math.max(
-                            1,
-                            Math.ceil(photoDurationSec * (1 - photoProgress))
-                          )}s`
+                        ? `Prossimo tra ${photoRemainingSec}s`
                         : 'Sequenza in pausa'
                       : 'Navigazione manuale'}
                   </span>
@@ -2864,61 +2919,15 @@ export function UnifiedMediaViewer({
               </button>
             </div>
 
-            {/* Continuous Mixed Filmstrip */}
+            {/* Continuous Mixed Filmstrip (windowed & memoized for TV performance) */}
             {showFilmstrip && (
-              <div
-                ref={filmstripRef}
-                data-tv-hscroll="true"
-                className="relative mx-auto flex max-w-5xl items-center gap-2 overflow-x-auto pb-1 pt-0.5"
-              >
-                {items.map((entry, idx) => {
-                  const active = idx === currentIndex;
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      data-filmstrip-idx={idx}
-                      onClick={() => {
-                        if (playbackOrderMode === 'shuffle' && idx !== currentIndex) {
-                          shuffleHistoryRef.current.push(currentIndex);
-                          if (shuffleHistoryRef.current.length > 200) {
-                            shuffleHistoryRef.current.shift();
-                          }
-                        }
-                        onChangeIndex(idx);
-                      }}
-                      aria-label={`Vai a ${entry.title}`}
-                      className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-md transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
-                        active
-                          ? 'ring-2 ring-[#2563EB] opacity-100 scale-105'
-                          : 'opacity-50 hover:opacity-90'
-                      }`}
-                    >
-                      {entry.thumbnailUrl ? (
-                        <img
-                          src={entry.thumbnailUrl}
-                          alt={entry.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-[#18181B]">
-                          <Film className="h-4 w-4 text-zinc-500" aria-hidden="true" />
-                        </div>
-                      )}
-                      {entry.kind === 'video' && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute bottom-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/75 text-white"
-                        >
-                          <Play className="ml-0.5 h-2.5 w-2.5 fill-current" />
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+              <FilmstripBar
+                items={items}
+                currentIndex={currentIndex}
+                visible={bottomDockVisible}
+                stripRef={filmstripRef}
+                onSelectIndex={handleFilmstripSelect}
+              />
             )}
           </div>
         </div>
@@ -2929,7 +2938,7 @@ export function UnifiedMediaViewer({
             ref={streamMenuRef}
             role="dialog"
             aria-label="Motore di streaming e traccia audio"
-            className="fixed inset-x-3 bottom-24 z-40 mx-auto w-auto max-w-[min(320px,calc(100vw-24px))] max-h-[calc(100dvh-112px)] overflow-y-auto rounded-xl border border-white/15 bg-[#141418]/95 p-3.5 shadow-2xl backdrop-blur-md sm:bottom-28"
+            className="fixed inset-x-3 bottom-24 z-40 mx-auto w-auto max-w-[min(320px,calc(100vw-24px))] max-h-[calc(100dvh-112px)] overflow-y-auto rounded-xl border border-white/15 bg-[#141418]/98 p-3.5 shadow-2xl sm:bottom-28"
           >
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-zinc-200">

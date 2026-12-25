@@ -276,6 +276,7 @@ async function handleProxyRequest(req: Request, res: Response) {
       'content-type',
       'content-length',
       'content-range',
+      'content-disposition',
       'accept-ranges',
       'cache-control',
       'etag',

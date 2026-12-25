@@ -9,6 +9,7 @@ import type {
 import {
   isAndroidTV,
   isStandaloneDirectTVApp,
+  isTVPlatform,
   isWebOSTV,
 } from '../utils/tvNavigation';
 
@@ -770,13 +771,18 @@ export async function fetchJellyfinMediaItems(
       ? Math.max(1, Math.round(dto.RunTimeTicks / 10_000_000))
       : undefined;
 
+    const onTV = isTVPlatform();
     const thumbnailUrl = buildMediaEndpointUrl(
       session,
-      `/Items/${dto.Id}/Images/Primary?maxWidth=640&quality=82&format=webp${tagParam}`
+      `/Items/${dto.Id}/Images/Primary?maxWidth=${onTV ? 480 : 640}&quality=${onTV ? 78 : 82}&format=webp${tagParam}`
     );
     const fullUrl = buildMediaEndpointUrl(
       session,
-      `/Items/${dto.Id}/Images/Primary?maxWidth=2560&quality=92${tagParam}`
+      `/Items/${dto.Id}/Images/Primary?maxWidth=${onTV ? 1920 : 2560}&quality=${onTV ? 88 : 90}&format=webp${tagParam}`
+    );
+    const downloadUrl = buildMediaEndpointUrl(
+      session,
+      `/Items/${dto.Id}/Download`
     );
 
     const videoStreams = isVideo
@@ -802,6 +808,7 @@ export async function fetchJellyfinMediaItems(
       durationSec,
       thumbnailUrl,
       fullUrl,
+      downloadUrl,
       mediaSourceId: source?.Id,
       videoDirectUrl: videoStreams?.directUrl,
       videoHlsUrl: videoStreams?.hlsUrl,

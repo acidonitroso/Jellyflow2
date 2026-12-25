@@ -100,6 +100,12 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
+/* Skip layout/paint for off-screen gallery cards on Smart TVs */
+.gallery-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
 article:has(> button:focus-visible) {
   border-color: rgba(37, 99, 235, 0.9);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.55), 0 12px 28px rgba(0, 0, 0, 0.55);

@@ -49,6 +49,7 @@ import {
   type SavedServerCredentials,
 } from './utils/credentialVault';
 import { importLocalMediaFiles } from './utils/localFiles';
+import { downloadMediaItem, isWindowsPlatform } from './utils/mediaDownload';
 import {
   isBackKeyEvent,
   isEditableElement,
@@ -689,6 +690,28 @@ export default function App() {
     [session, showToast]
   );
 
+  const canDownloadOnWindows = useMemo(() => isWindowsPlatform(), []);
+
+  const handleDownloadItem = useCallback(
+    async (item: MediaItem) => {
+      const result = await downloadMediaItem(item);
+      if (result.ok) {
+        showToast(
+          result.isDemoPosterFallback
+            ? `Download immagine anteprima avviato: ${result.filename}`
+            : `Download avviato: ${result.filename}`
+        );
+      } else if (result.error) {
+        showToast(result.error);
+      }
+    },
+    [showToast]
+  );
+
+  const handleOpenGalleryItem = useCallback((idx: number) => {
+    setViewerIndex(idx);
+  }, []);
+
   const handleLocalFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -1208,11 +1231,12 @@ export default function App() {
                 items={displayedItems}
                 folders={session && !recursiveMode ? jfFolders : []}
                 density={density}
-                onOpenItem={(idx) => setViewerIndex(idx)}
+                onOpenItem={handleOpenGalleryItem}
                 onOpenFolder={(folder) => {
                   setJfBreadcrumbs((prev) => [...prev, { id: folder.id, name: folder.name }]);
                 }}
-                onToggleFavorite={(item) => void handleToggleFavorite(item)}
+                onToggleFavorite={handleToggleFavorite}
+                onDownloadItem={canDownloadOnWindows ? handleDownloadItem : undefined}
               />
             )}
           </section>
@@ -1241,7 +1265,8 @@ export default function App() {
           onToggleRememberVideoPosition={() =>
             setRememberVideoPosition((prev) => !prev)
           }
-          onToggleFavorite={(item) => void handleToggleFavorite(item)}
+          onToggleFavorite={handleToggleFavorite}
+          onDownloadItem={canDownloadOnWindows ? handleDownloadItem : undefined}
         />
       )}
 

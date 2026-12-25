@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Film, Heart, Image as ImageIcon, Play } from 'lucide-react';
+import { memo, useState } from 'react';
+import { Download, Film, Heart, Image as ImageIcon, Play } from 'lucide-react';
 import type { MediaItem } from '../types/media';
 import { formatDuration, formatItalianDate, formatResolutionLabel } from '../utils/formatters';
 
@@ -8,13 +8,15 @@ interface MediaCardProps {
   index: number;
   onOpen: (index: number) => void;
   onToggleFavorite: (item: MediaItem) => void;
+  onDownload?: (item: MediaItem) => void;
 }
 
-export function MediaCard({
+export const MediaCard = memo(function MediaCard({
   item,
   index,
   onOpen,
   onToggleFavorite,
+  onDownload,
 }: MediaCardProps) {
   const [imgError, setImgError] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
@@ -26,7 +28,7 @@ export function MediaCard({
 
   return (
     <article
-      className="group relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#111114] transition-transform duration-200 ease-out hover:border-white/20"
+      className="gallery-card group relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#111114] transition-[transform,border-color] duration-150 ease-out hover:border-white/20"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
@@ -61,7 +63,7 @@ export function MediaCard({
               referrerPolicy="no-referrer"
               onLoad={() => setImgLoaded(true)}
               onError={() => setImgError(true)}
-              className={`h-full w-full object-cover transition-all duration-300 ease-out ${
+              className={`h-full w-full object-cover transition-[transform,opacity] duration-200 ease-out ${
                 imgLoaded ? 'opacity-100' : 'opacity-0'
               } ${
                 isHovered && isVideo && item.origin === 'demo'
@@ -93,7 +95,7 @@ export function MediaCard({
           {/* Center play affordance strictly for video items */}
           {isVideo && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm ring-1 ring-white/25 transition-transform duration-200 group-hover:scale-110 group-hover:bg-[#2563EB]">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/25 transition-transform duration-150 group-hover:scale-110 group-hover:bg-[#2563EB]">
                 <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
               </div>
             </div>
@@ -101,7 +103,7 @@ export function MediaCard({
 
           {/* Compact bottom-right timecode for videos */}
           {isVideo && item.durationSec ? (
-            <span className="pointer-events-none absolute right-2.5 top-2.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-zinc-100 backdrop-blur-sm">
+            <span className="pointer-events-none absolute right-2.5 top-2.5 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-zinc-100">
               {formatDuration(item.durationSec)}
             </span>
           ) : null}
@@ -130,30 +132,48 @@ export function MediaCard({
         </div>
       </button>
 
-      {/* Favorite button (40px touch target; skipped by TV D-Pad so arrows jump cleanly between media cards) */}
-      <button
-        type="button"
-        data-tv-skip="true"
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleFavorite(item);
-        }}
-        aria-label={
-          item.isFavorite
-            ? `Rimuovi ${item.title} dai preferiti`
-            : `Aggiungi ${item.title} ai preferiti`
-        }
-        className={`absolute left-2 top-2 flex h-10 w-10 items-center justify-center rounded-full transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
-          item.isFavorite
-            ? 'bg-black/65 text-rose-400 opacity-100'
-            : 'bg-black/45 text-zinc-200 opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white'
-        }`}
-      >
-        <Heart
-          className={`h-4 w-4 ${item.isFavorite ? 'fill-current' : ''}`}
-          aria-hidden="true"
-        />
-      </button>
+      {/* Card quick actions: Favorite + Windows-only Download (skipped by TV D-Pad so arrows jump cleanly between media cards) */}
+      <div className="absolute left-2 top-2 flex items-center gap-1.5">
+        <button
+          type="button"
+          data-tv-skip="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite(item);
+          }}
+          aria-label={
+            item.isFavorite
+              ? `Rimuovi ${item.title} dai preferiti`
+              : `Aggiungi ${item.title} ai preferiti`
+          }
+          className={`flex h-10 w-10 items-center justify-center rounded-full transition-[opacity,background-color,color] duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+            item.isFavorite
+              ? 'bg-black/75 text-rose-400 opacity-100'
+              : 'bg-black/60 text-zinc-200 opacity-0 group-hover:opacity-100 hover:bg-black/80 hover:text-white'
+          }`}
+        >
+          <Heart
+            className={`h-4 w-4 ${item.isFavorite ? 'fill-current' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+
+        {onDownload && (
+          <button
+            type="button"
+            data-tv-skip="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDownload(item);
+            }}
+            title={`Scarica ${isVideo ? 'video' : 'foto'}`}
+            aria-label={`Scarica ${isVideo ? 'video' : 'foto'}: ${item.title}`}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-zinc-200 opacity-0 transition-[opacity,background-color,color] duration-150 group-hover:opacity-100 hover:bg-[#2563EB] hover:text-white focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
     </article>
   );
-}
+});

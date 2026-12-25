@@ -123,31 +123,40 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex="0"]',
 ].join(',');
 
-function getVisibleFocusables(root: ParentNode): HTMLElement[] {
-  const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-  return nodes.filter((el) => {
-    if (el.dataset.tvSkip === 'true') return false;
-    if (el.getAttribute('aria-hidden') === 'true') return false;
+interface FocusCandidate {
+  el: HTMLElement;
+  rect: DOMRect;
+}
+
+function getVisibleFocusables(root: ParentNode): FocusCandidate[] {
+  const nodes = root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+  const visible: FocusCandidate[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const el = nodes[i];
+    if (el.dataset.tvSkip === 'true') continue;
+    if (el.getAttribute('aria-hidden') === 'true') continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
     const style = window.getComputedStyle(el);
     if (
-      style.display === 'none' ||
       style.visibility === 'hidden' ||
       style.pointerEvents === 'none' ||
-      Number(style.opacity) === 0
+      style.opacity === '0'
     ) {
-      return false;
+      continue;
     }
-    const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
-  });
+    visible.push({ el, rect });
+  }
+  return visible;
 }
 
 function findBestCandidate(
   active: HTMLElement,
-  candidates: HTMLElement[],
+  activeRect: DOMRect,
+  candidates: FocusCandidate[],
   direction: SpatialDirection
 ): HTMLElement | null {
-  const from = active.getBoundingClientRect();
+  const from = activeRect;
   const fromCx = from.left + from.width / 2;
   const fromCy = from.top + from.height / 2;
 
@@ -156,9 +165,9 @@ function findBestCandidate(
   let bestFallbackEl: HTMLElement | null = null;
   let bestFallbackScore = Number.POSITIVE_INFINITY;
 
-  for (const el of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const { el, rect: r } = candidates[i];
     if (el === active) continue;
-    const r = el.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
 
@@ -232,16 +241,18 @@ export function moveSpatialFocus(
   const candidates = getVisibleFocusables(scopeRoot);
   if (candidates.length === 0) return false;
 
+  const scrollBehavior: ScrollBehavior = isTVPlatform() ? 'auto' : 'smooth';
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  if (!active || !candidates.includes(active)) {
+  const activeEntry = active ? candidates.find((c) => c.el === active) : undefined;
+  if (!active || !activeEntry) {
     const first =
-      candidates.find((el) => el.dataset.tvPrimary === 'true') || candidates[0];
+      candidates.find((c) => c.el.dataset.tvPrimary === 'true')?.el || candidates[0].el;
     first.focus({ preventScroll: true });
     if (
       !first.closest('[data-tv-sticky-header="true"]') &&
       !first.closest('[data-tv-no-scroll="true"]')
     ) {
-      first.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      first.scrollIntoView({ behavior: scrollBehavior, block: 'center', inline: 'nearest' });
     }
     return true;
   }
@@ -253,14 +264,14 @@ export function moveSpatialFocus(
     // Climb all regular page elements (gallery rows, toolbar, breadcrumbs) FIRST;
     // only enter the sticky TopBar once there is nothing left above in the document.
     const nonHeaderCandidates = candidates.filter(
-      (el) => !el.closest('[data-tv-sticky-header="true"]')
+      (c) => !c.el.closest('[data-tv-sticky-header="true"]')
     );
-    bestEl = findBestCandidate(active, nonHeaderCandidates, 'up');
+    bestEl = findBestCandidate(active, activeEntry.rect, nonHeaderCandidates, 'up');
     if (!bestEl) {
-      const headerCandidates = candidates.filter((el) =>
-        Boolean(el.closest('[data-tv-sticky-header="true"]'))
+      const headerCandidates = candidates.filter((c) =>
+        Boolean(c.el.closest('[data-tv-sticky-header="true"]'))
       );
-      bestEl = findBestCandidate(active, headerCandidates, 'up');
+      bestEl = findBestCandidate(active, activeEntry.rect, headerCandidates, 'up');
     }
   } else if (direction === 'down' && activeInStickyHeader) {
     // Moving down from the sticky TopBar should target visible elements below the header
@@ -269,23 +280,23 @@ export function moveSpatialFocus(
       ?.getBoundingClientRect();
     const headerBottom = headerRect ? headerRect.bottom - 4 : 60;
     const belowHeaderCandidates = candidates.filter(
-      (el) =>
-        !el.closest('[data-tv-sticky-header="true"]') &&
-        el.getBoundingClientRect().bottom > headerBottom
+      (c) =>
+        !c.el.closest('[data-tv-sticky-header="true"]') &&
+        c.rect.bottom > headerBottom
     );
-    bestEl = findBestCandidate(active, belowHeaderCandidates, 'down');
+    bestEl = findBestCandidate(active, activeEntry.rect, belowHeaderCandidates, 'down');
   } else if ((direction === 'left' || direction === 'right') && activeInStickyHeader) {
-    const headerCandidates = candidates.filter((el) =>
-      Boolean(el.closest('[data-tv-sticky-header="true"]'))
+    const headerCandidates = candidates.filter((c) =>
+      Boolean(c.el.closest('[data-tv-sticky-header="true"]'))
     );
-    bestEl = findBestCandidate(active, headerCandidates, direction);
+    bestEl = findBestCandidate(active, activeEntry.rect, headerCandidates, direction);
   } else if ((direction === 'left' || direction === 'right') && !activeInStickyHeader) {
     const nonHeaderCandidates = candidates.filter(
-      (el) => !el.closest('[data-tv-sticky-header="true"]')
+      (c) => !c.el.closest('[data-tv-sticky-header="true"]')
     );
-    bestEl = findBestCandidate(active, nonHeaderCandidates, direction);
+    bestEl = findBestCandidate(active, activeEntry.rect, nonHeaderCandidates, direction);
   } else {
-    bestEl = findBestCandidate(active, candidates, direction);
+    bestEl = findBestCandidate(active, activeEntry.rect, candidates, direction);
   }
 
   if (!bestEl) return false;
@@ -297,13 +308,13 @@ export function moveSpatialFocus(
       0,
       bestEl.offsetLeft - (hScrollContainer.clientWidth - bestEl.offsetWidth) / 2
     );
-    hScrollContainer.scrollTo({ left: targetLeft, behavior: 'smooth' });
+    hScrollContainer.scrollTo({ left: targetLeft, behavior: scrollBehavior });
   } else if (
     !bestEl.closest('[data-tv-sticky-header="true"]') &&
     !bestEl.closest('[data-tv-no-scroll="true"]')
   ) {
     const blockMode = direction === 'up' || direction === 'down' ? 'center' : 'nearest';
-    bestEl.scrollIntoView({ behavior: 'smooth', block: blockMode, inline: 'nearest' });
+    bestEl.scrollIntoView({ behavior: scrollBehavior, block: blockMode, inline: 'nearest' });
   }
   return true;
 }
