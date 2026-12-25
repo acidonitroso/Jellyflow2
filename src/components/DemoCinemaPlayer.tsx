@@ -6,7 +6,8 @@ interface DemoCinemaPlayerProps {
   isPlaying: boolean;
   muted: boolean;
   playbackRate: number;
-  seekRequest: { time: number; seq: number } | null;
+  initialTime?: number;
+  seekRequest: { itemId: string; time: number; seq: number } | null;
   onTimeUpdate: (currentTime: number, duration: number) => void;
   onEnded: () => void;
   onTogglePlay: () => void;
@@ -26,6 +27,7 @@ export function DemoCinemaPlayer({
   isPlaying,
   muted,
   playbackRate,
+  initialTime = 0,
   seekRequest,
   onTimeUpdate,
   onEnded,
@@ -35,30 +37,35 @@ export function DemoCinemaPlayer({
   hideCursor = false,
   restartSeq = 0,
 }: DemoCinemaPlayerProps) {
+  const duration = item.durationSec || 12;
+  const clampedInitialTime = Math.max(0, Math.min(duration, initialTime));
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const timeRef = useRef(0);
+  const timeRef = useRef(clampedInitialTime);
   const endedRef = useRef(false);
   const lastFrameRef = useRef<number | null>(null);
+  const lastAppliedSeekSeqRef = useRef<number>(-1);
 
+  const initialTimeRef = useRef(clampedInitialTime);
   const isPlayingRef = useRef(isPlaying);
   const rateRef = useRef(playbackRate);
   const onTimeUpdateRef = useRef(onTimeUpdate);
   const onEndedRef = useRef(onEnded);
 
+  initialTimeRef.current = clampedInitialTime;
   isPlayingRef.current = isPlaying;
   rateRef.current = playbackRate;
   onTimeUpdateRef.current = onTimeUpdate;
   onEndedRef.current = onEnded;
 
-  const duration = item.durationSec || 12;
-
-  // Reset timeline when item changes or when an explicit restart is requested
+  // Initialize timeline when item changes or when an explicit restart/visit occurs
   useEffect(() => {
-    timeRef.current = 0;
+    const startSec = Math.max(0, Math.min(duration, initialTimeRef.current));
+    timeRef.current = startSec;
     endedRef.current = false;
     lastFrameRef.current = null;
-    onTimeUpdateRef.current(0, duration);
+    onTimeUpdateRef.current(startSec, duration);
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -71,13 +78,15 @@ export function DemoCinemaPlayer({
     };
   }, [item.id, item.fullUrl, duration, restartSeq]);
 
-  // Apply external seek requests from the timeline scrubber
+  // Apply external seek requests from the timeline scrubber (once per seq and strictly for matching item)
   useEffect(() => {
-    if (!seekRequest) return;
+    if (!seekRequest || seekRequest.itemId !== item.id) return;
+    if (seekRequest.seq === lastAppliedSeekSeqRef.current) return;
+    lastAppliedSeekSeqRef.current = seekRequest.seq;
     timeRef.current = Math.max(0, Math.min(duration, seekRequest.time));
     endedRef.current = false;
     onTimeUpdateRef.current(timeRef.current, duration);
-  }, [seekRequest, duration]);
+  }, [seekRequest, item.id, duration]);
 
   // Optional gentle ambient audio texture via Web Audio API when unmuted
   useEffect(() => {

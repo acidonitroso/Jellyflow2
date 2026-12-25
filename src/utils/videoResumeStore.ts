@@ -1,7 +1,27 @@
 const STORAGE_KEY = 'jellyflow_video_resume_v1';
 const MAX_ENTRIES = 250;
-const MIN_SAVE_SEC = 2;
-const END_MARGIN_SEC = 3;
+const MIN_SAVE_SEC = 1;
+
+function getEndMarginSec(durationSec?: number): number {
+  if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 5) {
+    return 0;
+  }
+  if (durationSec > 15) {
+    return 3;
+  }
+  return 2;
+}
+
+function isPositionNearEnd(posSec: number, durationSec?: number): boolean {
+  if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 5) {
+    return false;
+  }
+  const margin = getEndMarginSec(durationSec);
+  if (posSec >= durationSec - margin) {
+    return true;
+  }
+  return durationSec > 15 && posSec / durationSec >= 0.97;
+}
 
 interface SavedResumeEntry {
   t: number;
@@ -65,7 +85,7 @@ export function getSavedVideoPosition(
   }
   const pos = Math.floor(entry.t);
   if (pos < MIN_SAVE_SEC) return 0;
-  if (durationSec && durationSec > 6 && pos >= durationSec - END_MARGIN_SEC) {
+  if (isPositionNearEnd(pos, durationSec)) {
     return 0;
   }
   return pos;
@@ -80,13 +100,7 @@ export function saveVideoPosition(
   const map = readMap();
   const pos = Math.floor(positionSec);
 
-  const isNearEnd =
-    typeof durationSec === 'number' &&
-    durationSec > 6 &&
-    (pos >= durationSec - END_MARGIN_SEC ||
-      (durationSec > 15 && pos / durationSec >= 0.97));
-
-  if (pos < MIN_SAVE_SEC || isNearEnd) {
+  if (pos < MIN_SAVE_SEC || isPositionNearEnd(pos, durationSec)) {
     if (key in map) {
       delete map[key];
       writeMap(map);

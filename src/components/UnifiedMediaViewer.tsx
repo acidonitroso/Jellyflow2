@@ -162,21 +162,9 @@ export function UnifiedMediaViewer({
     item && item.kind === 'video'
       ? buildVideoResumeKey(item.origin, item.id, session?.serverUrl)
       : '';
-  const initialSavedSecRef = useRef<number | null>(null);
-  if (initialSavedSecRef.current === null) {
-    initialSavedSecRef.current =
-      rememberVideoPosition && item && item.kind === 'video'
-        ? getSavedVideoPosition(currentResumeKey, item.durationSec)
-        : 0;
-  }
-  const initialSavedSec = initialSavedSecRef.current;
+  const rememberVideoPositionRef = useRef(rememberVideoPosition);
+  rememberVideoPositionRef.current = rememberVideoPosition;
 
-  const resumeTimeRef = useRef<number>(
-    preferredStreamMode === 'transcode' ? 0 : initialSavedSec
-  );
-  const lastKnownPlaybackTimeRef = useRef<number>(initialSavedSec);
-  const forceStartZeroRef = useRef<boolean>(initialSavedSec < 0.5);
-  const lastSavedTickRef = useRef<number>(0);
   const activeVideoMetaRef = useRef<{
     key: string;
     durationSec: number;
@@ -186,8 +174,49 @@ export function UnifiedMediaViewer({
     durationSec: item?.durationSec || 0,
     isVideo: item?.kind === 'video',
   });
-  const rememberVideoPositionRef = useRef(rememberVideoPosition);
-  rememberVideoPositionRef.current = rememberVideoPosition;
+
+  // Monotonic per-visit counter & snapshot of saved resume point so child players mount/switch directly at savedSec
+  const visitTrackerRef = useRef<{ key: string; seq: number; savedSec: number }>({
+    key: '',
+    seq: 0,
+    savedSec: 0,
+  });
+  const resumeTimeRef = useRef<number>(0);
+  const lastKnownPlaybackTimeRef = useRef<number>(0);
+  const forceStartZeroRef = useRef<boolean>(true);
+  const lastSavedTickRef = useRef<number>(Date.now());
+
+  const currentVisitKey = `${currentIndex}:${item?.id ?? ''}`;
+  if (visitTrackerRef.current.key !== currentVisitKey) {
+    // Persist outgoing video's exact position before resetting refs for the next item
+    if (
+      visitTrackerRef.current.key !== '' &&
+      rememberVideoPositionRef.current &&
+      activeVideoMetaRef.current.isVideo &&
+      activeVideoMetaRef.current.key
+    ) {
+      saveVideoPosition(
+        activeVideoMetaRef.current.key,
+        lastKnownPlaybackTimeRef.current,
+        activeVideoMetaRef.current.durationSec || undefined
+      );
+    }
+    const nextSavedSec =
+      rememberVideoPosition && item && item.kind === 'video'
+        ? getSavedVideoPosition(currentResumeKey, item.durationSec)
+        : 0;
+    visitTrackerRef.current = {
+      key: currentVisitKey,
+      seq: visitTrackerRef.current.seq + 1,
+      savedSec: nextSavedSec,
+    };
+    resumeTimeRef.current =
+      preferredStreamMode === 'transcode' ? 0 : nextSavedSec;
+    lastKnownPlaybackTimeRef.current = nextSavedSec;
+    forceStartZeroRef.current = nextSavedSec < 0.5;
+    lastSavedTickRef.current = Date.now();
+  }
+  const initialSavedSec = visitTrackerRef.current.savedSec;
 
   const bottomPeekTimerRef = useRef<number | null>(null);
   const seekingUntilRef = useRef<number>(0);
@@ -203,39 +232,6 @@ export function UnifiedMediaViewer({
   const shuffleHistoryRef = useRef<number[]>([]);
   const shuffleBagRef = useRef<number[]>([]);
 
-  // Monotonic per-visit counter so returning to a previously finished video always creates a fresh <video> & Jellyfin session
-  const visitTrackerRef = useRef<{ key: string; seq: number }>({
-    key: `${currentIndex}:${item?.id ?? ''}`,
-    seq: 1,
-  });
-  const currentVisitKey = `${currentIndex}:${item?.id ?? ''}`;
-  if (visitTrackerRef.current.key !== currentVisitKey) {
-    // Persist outgoing video's exact position before resetting refs for the next item
-    if (
-      rememberVideoPositionRef.current &&
-      activeVideoMetaRef.current.isVideo &&
-      activeVideoMetaRef.current.key
-    ) {
-      saveVideoPosition(
-        activeVideoMetaRef.current.key,
-        lastKnownPlaybackTimeRef.current,
-        activeVideoMetaRef.current.durationSec || undefined
-      );
-    }
-    visitTrackerRef.current = {
-      key: currentVisitKey,
-      seq: visitTrackerRef.current.seq + 1,
-    };
-    const nextSavedSec =
-      rememberVideoPosition && item && item.kind === 'video'
-        ? getSavedVideoPosition(currentResumeKey, item.durationSec)
-        : 0;
-    resumeTimeRef.current =
-      preferredStreamMode === 'transcode' ? 0 : nextSavedSec;
-    lastKnownPlaybackTimeRef.current = nextSavedSec;
-    forceStartZeroRef.current = nextSavedSec < 0.5;
-    lastSavedTickRef.current = 0;
-  }
   const [manualRestartSeq, setManualRestartSeq] = useState(0);
   const visitNonce = visitTrackerRef.current.seq + manualRestartSeq * 10000;
 
@@ -266,6 +262,7 @@ export function UnifiedMediaViewer({
   const [videoError, setVideoError] = useState<string | null>(null);
   const [autoplayMutedNotice, setAutoplayMutedNotice] = useState(false);
   const [demoSeekRequest, setDemoSeekRequest] = useState<{
+    itemId: string;
     time: number;
     seq: number;
   } | null>(null);
@@ -707,14 +704,14 @@ export function UnifiedMediaViewer({
 
     if (resumeTimeRef.current > 0.5 && video.readyState >= 1) {
       const target = resumeTimeRef.current;
-      if (Math.abs(video.currentTime - target) > 1.2) {
+      if (Math.abs(video.currentTime - target) > 0.6) {
         try {
           video.currentTime = target;
         } catch {
           // ignore if not seekable yet
         }
       }
-      if (Math.abs(video.currentTime - target) <= 1.5 || video.readyState >= 2) {
+      if (Math.abs(video.currentTime - target) <= 0.9) {
         resumeTimeRef.current = 0;
       }
       forceStartZeroRef.current = false;
@@ -767,8 +764,10 @@ export function UnifiedMediaViewer({
     if (currentResumeKey) {
       clearSavedVideoPosition(currentResumeKey);
     }
+    visitTrackerRef.current.savedSec = 0;
     resumeTimeRef.current = 0;
     lastKnownPlaybackTimeRef.current = 0;
+    lastSavedTickRef.current = Date.now();
     forceStartZeroRef.current = true;
     pendingSeekRef.current = null;
     seekingUntilRef.current = 0;
@@ -780,8 +779,12 @@ export function UnifiedMediaViewer({
 
     if (!isVideo) return;
 
-    if (isDemoVideo) {
-      setDemoSeekRequest((prev) => ({ time: 0, seq: (prev?.seq || 0) + 1 }));
+    if (isDemoVideo && item) {
+      setDemoSeekRequest((prev) => ({
+        itemId: item.id,
+        time: 0,
+        seq: (prev?.seq || 0) + 1,
+      }));
       return;
     }
 
@@ -805,7 +808,7 @@ export function UnifiedMediaViewer({
     }
 
     setManualRestartSeq((s) => s + 1);
-  }, [isVideo, isDemoVideo, effectiveEngine, transcodeOffsetSec, safePlayVideo]);
+  }, [currentResumeKey, item, isVideo, isDemoVideo, effectiveEngine, transcodeOffsetSec, safePlayVideo]);
 
   const goNext = useCallback(() => {
     if (items.length <= 1) {
@@ -903,7 +906,10 @@ export function UnifiedMediaViewer({
   useEffect(() => {
     const savedSec =
       rememberVideoPositionRef.current && item && item.kind === 'video'
-        ? getSavedVideoPosition(currentResumeKey, item.durationSec)
+        ? Math.max(
+            visitTrackerRef.current.savedSec,
+            getSavedVideoPosition(currentResumeKey, item.durationSec)
+          )
         : 0;
 
     if (preferredStreamMode === 'transcode' && item && savedSec >= 1) {
@@ -918,9 +924,10 @@ export function UnifiedMediaViewer({
     }
     lastKnownPlaybackTimeRef.current = savedSec;
     forceStartZeroRef.current = savedSec < 0.5;
-    lastSavedTickRef.current = 0;
+    lastSavedTickRef.current = Date.now();
     pendingSeekRef.current = null;
     seekingUntilRef.current = 0;
+    setDemoSeekRequest(null);
     if (transcodeSeekTimerRef.current !== null) {
       window.clearTimeout(transcodeSeekTimerRef.current);
       transcodeSeekTimerRef.current = null;
@@ -929,13 +936,7 @@ export function UnifiedMediaViewer({
       window.clearTimeout(seekVerifyTimerRef.current);
       seekVerifyTimerRef.current = null;
     }
-    if (savedSec >= 2 && item?.kind === 'video') {
-      if (item.origin === 'demo') {
-        setDemoSeekRequest((prev) => ({
-          time: savedSec,
-          seq: (prev?.seq || 0) + 1,
-        }));
-      }
+    if (savedSec >= 1 && item?.kind === 'video') {
       setSeekBadge(`Ripreso da ${formatDuration(savedSec)}`);
       if (seekBadgeTimerRef.current !== null) {
         window.clearTimeout(seekBadgeTimerRef.current);
@@ -1223,7 +1224,7 @@ export function UnifiedMediaViewer({
 
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (initialStartPos > 0.5) {
-            if (Math.abs(video.currentTime - initialStartPos) > 1.2) {
+            if (Math.abs(video.currentTime - initialStartPos) > 0.6) {
               try {
                 video.currentTime = initialStartPos;
               } catch {
@@ -1447,7 +1448,11 @@ export function UnifiedMediaViewer({
       }
 
       if (isDemoVideo) {
-        setDemoSeekRequest((prev) => ({ time: nextSec, seq: (prev?.seq || 0) + 1 }));
+        setDemoSeekRequest((prev) => ({
+          itemId: item.id,
+          time: nextSec,
+          seq: (prev?.seq || 0) + 1,
+        }));
         return;
       }
 
@@ -2258,9 +2263,19 @@ export function UnifiedMediaViewer({
                 isPlaying={isPlaying}
                 muted={muted}
                 playbackRate={playbackRate}
+                initialTime={initialSavedSec}
                 seekRequest={demoSeekRequest}
                 onTimeUpdate={(t, dur) => {
                   if (Date.now() < seekingUntilRef.current) return;
+                  if (
+                    resumeTimeRef.current > 0.5 &&
+                    Math.abs(t - resumeTimeRef.current) > 0.9
+                  ) {
+                    return;
+                  }
+                  if (resumeTimeRef.current > 0.5) {
+                    resumeTimeRef.current = 0;
+                  }
                   lastKnownPlaybackTimeRef.current = t;
                   setCurrentTime(t);
                   setDuration(dur);
@@ -2336,14 +2351,14 @@ export function UnifiedMediaViewer({
                       const v = e.currentTarget;
                       if (resumeTimeRef.current > 0.5) {
                         const target = resumeTimeRef.current;
-                        if (Math.abs(v.currentTime - target) > 1.2) {
+                        if (Math.abs(v.currentTime - target) > 0.6) {
                           try {
                             v.currentTime = target;
                           } catch {
                             // ignore if not seekable yet
                           }
                         }
-                        if (!isPlayingRef.current) {
+                        if (!isPlayingRef.current && Math.abs(v.currentTime - target) <= 0.9) {
                           resumeTimeRef.current = 0;
                         }
                       } else if (forceStartZeroRef.current && v.currentTime > 0.25) {
@@ -2424,7 +2439,7 @@ export function UnifiedMediaViewer({
                       // Do not let an initial 0:00 frame overwrite the pending resume position before seek completes
                       if (
                         resumeTimeRef.current > 0.5 &&
-                        Math.abs(nextTime - resumeTimeRef.current) > 2
+                        Math.abs(nextTime - resumeTimeRef.current) > 0.9
                       ) {
                         return;
                       }
