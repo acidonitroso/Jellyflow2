@@ -203,6 +203,9 @@ if (fs.existsSync(indexPath)) {
     }
   );
   html = html.replace(/\s+crossorigin(?:="[^"]*")?/gi, '');
+  const flexGapDetectScript =
+    `<script>(function(){try{var f=document.createElement('div');f.style.display='flex';f.style.flexDirection='column';f.style.rowGap='1px';f.appendChild(document.createElement('div'));f.appendChild(document.createElement('div'));document.documentElement.appendChild(f);var ok=f.scrollHeight===1;f.parentNode.removeChild(f);if(!ok)document.documentElement.className+=' no-flex-gap';}catch(e){}})();</script>`;
+  html = html.replace(/<\/head>/i, `    ${flexGapDetectScript}\n  </head>`);
   html = html.replace(
     /<\/body>/i,
     `    <script defer src="${scriptSrc}"></script>\n  </body>`
@@ -210,15 +213,18 @@ if (fs.existsSync(indexPath)) {
   fs.writeFileSync(indexPath, html, 'utf8');
 }
 
-// 3. Ensure CSS assets are flattened for LG webOS 4–24 Chromium compatibility
+// 3. Ensure CSS assets are flattened and TV-scaled for LG webOS 4–24 Chromium compatibility
 const assetsDir = path.join(distDir, 'assets');
 if (fs.existsSync(assetsDir)) {
   for (const entry of fs.readdirSync(assetsDir)) {
     if (!entry.endsWith('.css')) continue;
     const cssPath = path.join(assetsDir, entry);
     const rawCss = fs.readFileSync(cssPath, 'utf8');
-    if (rawCss.includes('@layer')) {
-      const compatCss = transformCssForLegacyTv(rawCss, { legacyFocusFallback: true });
+    if (rawCss.includes('@layer') || rawCss.includes('padding-inline')) {
+      const compatCss = transformCssForLegacyTv(rawCss, {
+        legacyFocusFallback: true,
+        tvScale: true,
+      });
       fs.writeFileSync(cssPath, compatCss, 'utf8');
     }
   }

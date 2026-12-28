@@ -44,6 +44,7 @@ export default defineConfig(() => {
                 const rawCss = fs.readFileSync(cssPath, 'utf8');
                 const compatCss = transformCssForLegacyTv(rawCss, {
                   legacyFocusFallback: isWebOS,
+                  tvScale: isWebOS,
                 });
                 fs.writeFileSync(cssPath, compatCss, 'utf8');
               }

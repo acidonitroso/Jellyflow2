@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildFlexGapFallbacks,
+  buildWebOSTvScaleCss,
   convertHexAlphaColors,
   lowerLegacyDeclarations,
   lowerLegacySelectors,
   lowerStandaloneTransforms,
+  simplifySpacingAndNestedCalcs,
   transformCssForLegacyTv,
   unwrapCssLayers,
   unwrapTailwindPropertiesFallback,
@@ -29,6 +32,15 @@ test('unwrapTailwindPropertiesFallback exposes --tw-* defaults to Chromium < 85'
   assert.equal(output, '*,:before,:after{--tw-translate-x:0;--tw-shadow:0 0 #0000}');
 });
 
+test('simplifySpacingAndNestedCalcs converts spacing calcs to clean rem values', () => {
+  const input =
+    '.px-4{padding-inline:calc(var(--spacing) * 4)}.gap-1{gap:var(--spacing)}.-translate-y-1\\/2{--tw-translate-y:calc(calc(1 / 2 * 100%) * -1)}';
+  const output = simplifySpacingAndNestedCalcs(input);
+  assert.match(output, /padding-inline:1rem/);
+  assert.match(output, /gap:0\.25rem/);
+  assert.match(output, /--tw-translate-y:-50%/);
+});
+
 test('convertHexAlphaColors converts 4-digit and 8-digit hex colors to rgba()', () => {
   const input = '.a{background-color:#000000bf;border-color:#fff3;color:#facc15}';
   const output = convertHexAlphaColors(input);
@@ -47,14 +59,25 @@ test('lowerStandaloneTransforms converts translate/scale/rotate to transform wit
   assert.match(output, /--tw-translate-y:-100%;transform:translate\(/);
 });
 
-test('lowerLegacyDeclarations handles inset-inline, dvh fallback, and overflow clip fallback', () => {
+test('lowerLegacyDeclarations lowers logical padding/margin/inset, grid-gap, dvh, and clip', () => {
   const input =
-    '.box{inset-inline:12px;height:100dvh;max-height:76dvh;overflow-x:clip}';
+    '.box{padding-inline:1rem;padding-block:0.5rem;margin-inline:0.5rem;inset-inline:12px;gap:0.75rem;height:100dvh;overflow-x:clip}';
   const output = lowerLegacyDeclarations(input);
+  assert.match(output, /padding-left:1rem;padding-right:1rem/);
+  assert.match(output, /padding-top:0\.5rem;padding-bottom:0\.5rem/);
+  assert.match(output, /margin-left:0\.5rem;margin-right:0\.5rem/);
   assert.match(output, /left:12px;right:12px/);
+  assert.match(output, /grid-gap:0\.75rem;gap:0\.75rem/);
   assert.match(output, /height:100vh;height:100dvh/);
-  assert.match(output, /max-height:76vh;max-height:76dvh/);
   assert.match(output, /overflow-x:hidden;overflow-x:clip/);
+});
+
+test('buildFlexGapFallbacks emits .no-flex-gap spacing for base and responsive gap classes', () => {
+  const input = '.gap-2\\.5{grid-gap:0.625rem;gap:0.625rem}.sm\\:gap-7{grid-gap:1.75rem;gap:1.75rem}';
+  const out = buildFlexGapFallbacks(input);
+  assert.match(out, /\.no-flex-gap \.flex\.gap-2\\\.5:not\(\.flex-col\):not\(\.justify-between\)>\*\+\*.*margin-left:0\.625rem/);
+  assert.match(out, /\.no-flex-gap \.flex\.flex-col\.gap-2\\\.5>\*\+\*\{margin-left:0;margin-top:0\.625rem;\}/);
+  assert.match(out, /@media \(min-width:40rem\).*\.sm\\:gap-7.*margin-left:1\.75rem/);
 });
 
 test('lowerLegacySelectors simplifies :where, group-hover :is, :has, and :focus-visible', () => {
@@ -71,12 +94,15 @@ test('lowerLegacySelectors simplifies :where, group-hover :is, :has, and :focus-
   assert.match(output, /button:focus\{outline:2px solid #facc15\}/);
 });
 
-test('transformCssForLegacyTv produces clean CSS with zero @layer or standalone transforms', () => {
+test('transformCssForLegacyTv with tvScale emits 10-foot scaling and zero legacy hazards', () => {
   const sample =
-    '@layer properties{@supports (((-webkit-hyphens:none)) and (not (margin-trim:block))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))){*,:before,:after{--tw-translate-x:0}}}@layer utilities{.bg-black\\/75{background-color:#000000bf}.-translate-y-1\\/2{--tw-translate-y:-50%;translate:var(--tw-translate-x) var(--tw-translate-y)}}';
-  const output = transformCssForLegacyTv(sample);
+    '@layer properties{@supports (((-webkit-hyphens:none)) and (not (margin-trim:block))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))){*,:before,:after{--tw-translate-x:0}}}@layer utilities{.px-4{padding-inline:calc(var(--spacing) * 4)}.gap-2{gap:calc(var(--spacing) * 2)}.bg-black\\/75{background-color:#000000bf}}';
+  const output = transformCssForLegacyTv(sample, { legacyFocusFallback: true, tvScale: true });
   assert.equal(output.includes('@layer'), false);
-  assert.equal(output.includes('-webkit-hyphens'), false);
-  assert.match(output, /rgba\(0,0,0,0\.749\)/);
-  assert.match(output, /transform:translate\(/);
+  assert.equal(output.includes('padding-inline'), false);
+  assert.match(output, /padding-left:1rem;padding-right:1rem/);
+  assert.match(output, /\.no-flex-gap \.flex\.gap-2/);
+  assert.match(output, /html\{font-size:21px;\}/);
+  assert.match(output, /\.max-w-\\\[1440px\\\]\{max-width:1820px;\}/);
+  assert.equal(buildWebOSTvScaleCss().includes('1820px'), true);
 });

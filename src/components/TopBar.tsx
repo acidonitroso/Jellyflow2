@@ -47,7 +47,7 @@ export const TopBar = memo(function TopBar({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
-                className={`relative flex h-full items-center px-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-sm sm:px-0 sm:text-sm ${
+                className={`relative flex h-full items-center px-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-sm sm:text-sm ${
                   isActive
                     ? 'text-white'
                     : 'text-zinc-400 hover:text-zinc-100'
