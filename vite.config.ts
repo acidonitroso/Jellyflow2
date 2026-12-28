@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {transformCssForLegacyTv} from './webos/compat-css.mjs';
 
 export default defineConfig(() => {
   const target = process.env.JELLYFLOW_TARGET || 'web';
@@ -31,6 +32,23 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+
+          // Lower Tailwind v4 CSS (@layer, standalone transforms, dvh, :where, :has)
+          // for older Smart TV Chromium engines (LG webOS 4–24 & older Android TV WebViews).
+          if (isWebOS || isAndroidTV) {
+            const assetsDir = path.join(distDir, 'assets');
+            if (fs.existsSync(assetsDir)) {
+              for (const entry of fs.readdirSync(assetsDir)) {
+                if (!entry.endsWith('.css')) continue;
+                const cssPath = path.join(assetsDir, entry);
+                const rawCss = fs.readFileSync(cssPath, 'utf8');
+                const compatCss = transformCssForLegacyTv(rawCss, {
+                  legacyFocusFallback: isWebOS,
+                });
+                fs.writeFileSync(cssPath, compatCss, 'utf8');
+              }
+            }
+          }
         },
       },
     ],
@@ -38,6 +56,7 @@ export default defineConfig(() => {
       ? {
           outDir,
           target: 'es2019',
+          cssTarget: 'chrome68',
           cssCodeSplit: false,
           rollupOptions: {
             output: {
@@ -52,6 +71,7 @@ export default defineConfig(() => {
       ? {
           outDir,
           target: 'es2020',
+          cssTarget: 'chrome80',
         }
       : undefined,
     resolve: {

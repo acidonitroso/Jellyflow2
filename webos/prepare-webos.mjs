@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { transformCssForLegacyTv } from './compat-css.mjs';
 
 /**
  * Prepares dist-webos/ for LG webOS (.ipk) packaging:
@@ -207,6 +208,20 @@ if (fs.existsSync(indexPath)) {
     `    <script defer src="${scriptSrc}"></script>\n  </body>`
   );
   fs.writeFileSync(indexPath, html, 'utf8');
+}
+
+// 3. Ensure CSS assets are flattened for LG webOS 4–24 Chromium compatibility
+const assetsDir = path.join(distDir, 'assets');
+if (fs.existsSync(assetsDir)) {
+  for (const entry of fs.readdirSync(assetsDir)) {
+    if (!entry.endsWith('.css')) continue;
+    const cssPath = path.join(assetsDir, entry);
+    const rawCss = fs.readFileSync(cssPath, 'utf8');
+    if (rawCss.includes('@layer')) {
+      const compatCss = transformCssForLegacyTv(rawCss, { legacyFocusFallback: true });
+      fs.writeFileSync(cssPath, compatCss, 'utf8');
+    }
+  }
 }
 
 console.log('LG webOS package directory prepared cleanly in dist-webos/.');

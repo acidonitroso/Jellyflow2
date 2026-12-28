@@ -112,6 +112,19 @@ article:has(> button:focus-visible) {
   transform: scale(1.015);
 }
 
+/* Fallback for older Smart TV browsers (LG webOS 4–22 / Chromium < 88) without CSS aspect-ratio */
+@supports not (aspect-ratio: 4 / 3) {
+  .aspect-\[4\/3\] {
+    height: 0;
+    padding-bottom: 75%;
+  }
+
+  .aspect-\[16\/10\] {
+    height: 0;
+    padding-bottom: 62.5%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

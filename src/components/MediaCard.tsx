@@ -40,7 +40,7 @@ export const MediaCard = memo(function MediaCard({
         <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#18181B]">
           {/* Fallback container when thumbnail is missing or failed */}
           {(!item.thumbnailUrl || imgError) && (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#18181B] to-[#0E0E11] px-4 text-center">
+            <div className="absolute inset-0 flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#18181B] to-[#0E0E11] px-4 text-center">
               {isVideo ? (
                 <Film className="h-7 w-7 text-zinc-500" aria-hidden="true" />
               ) : (
@@ -61,7 +61,7 @@ export const MediaCard = memo(function MediaCard({
               referrerPolicy="no-referrer"
               onLoad={() => setImgLoaded(true)}
               onError={() => setImgError(true)}
-              className={`h-full w-full object-cover transition-[transform,opacity] duration-200 ease-out ${
+              className={`absolute inset-0 h-full w-full object-cover transition-[transform,opacity] duration-200 ease-out ${
                 imgLoaded ? 'opacity-100' : 'opacity-0'
               } ${
                 isHovered && isVideo && item.origin === 'demo'
