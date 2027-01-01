@@ -55,6 +55,11 @@ import {
   getSavedVideoPosition,
   saveVideoPosition,
 } from '../utils/videoResumeStore';
+import {
+  resolveHorizontalArrowAction,
+  resolveMediaRemoteKeyAction,
+  type ViewerFocusZone,
+} from '../utils/viewerRemoteControl';
 import { DemoCinemaPlayer } from './DemoCinemaPlayer';
 import { FilmstripBar } from './FilmstripBar';
 
@@ -153,6 +158,8 @@ export function UnifiedMediaViewer({
   const bottomDockRef = useRef<HTMLDivElement | null>(null);
   const streamMenuRef = useRef<HTMLDivElement | null>(null);
   const playToggleBtnRef = useRef<HTMLButtonElement | null>(null);
+  const prevArrowBtnRef = useRef<HTMLButtonElement | null>(null);
+  const nextArrowBtnRef = useRef<HTMLButtonElement | null>(null);
   const scrubberRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -357,7 +364,9 @@ export function UnifiedMediaViewer({
         if (
           activeEl &&
           (topToolbarRef.current?.contains(activeEl) ||
-            bottomDockRef.current?.contains(activeEl))
+            bottomDockRef.current?.contains(activeEl) ||
+            activeEl === prevArrowBtnRef.current ||
+            activeEl === nextArrowBtnRef.current)
         ) {
           activeEl.blur();
         }
@@ -980,6 +989,16 @@ export function UnifiedMediaViewer({
     setIsBuffering(Boolean(item?.kind === 'video' && item?.origin !== 'demo'));
     setShowStreamMenu(false);
     setIsRemoteSeekArmed(false);
+    if (item?.kind !== 'video') {
+      const activeEl =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (
+        activeEl &&
+        (activeEl === prevArrowBtnRef.current || activeEl === nextArrowBtnRef.current)
+      ) {
+        activeEl.blur();
+      }
+    }
   }, [currentIndex, item?.id, item?.durationSec, item?.kind, item?.origin, currentResumeKey, photoDurationSec, setProgressBarRatio]);
 
   useEffect(() => {
@@ -1454,7 +1473,12 @@ export function UnifiedMediaViewer({
   }, []);
 
   const handleSeek = useCallback(
-    (rawNextSec: number, fromRemote = false, pauseVideo = fromRemote) => {
+    (
+      rawNextSec: number,
+      fromRemote = false,
+      pauseVideo = fromRemote,
+      deltaPrefix?: string
+    ) => {
       if (!item) return;
       const effectiveDur =
         duration > 0
@@ -1483,11 +1507,11 @@ export function UnifiedMediaViewer({
         }
       }
       if (fromRemote) {
-        showSeekBadge(
+        const timeText =
           effectiveDur > 0
             ? `${formatDuration(nextSec)} / ${formatDuration(effectiveDur)}`
-            : formatDuration(nextSec)
-        );
+            : formatDuration(nextSec);
+        showSeekBadge(deltaPrefix ? `${deltaPrefix} · ${timeText}` : timeText);
       }
 
       if (isDemoVideo) {
@@ -1594,7 +1618,8 @@ export function UnifiedMediaViewer({
       const maxTarget = effectiveDur > 1 ? effectiveDur - 0.5 : Math.max(0, baseTime + deltaSec);
       const target = Math.max(0, Math.min(maxTarget, baseTime + deltaSec));
       pendingSeekRef.current = { target, ts: now };
-      handleSeek(target, true, pauseVideo);
+      const deltaLabel = deltaSec > 0 ? `+${deltaSec}s` : `${deltaSec}s`;
+      handleSeek(target, true, pauseVideo, deltaLabel);
     },
     [currentTime, duration, item?.durationSec, handleSeek]
   );
@@ -1642,19 +1667,50 @@ export function UnifiedMediaViewer({
       const inBottomDock = Boolean(activeEl && bottomDockRef.current?.contains(activeEl));
       const inFilmstrip = Boolean(activeEl && filmstripRef.current?.contains(activeEl));
       const inTopToolbar = Boolean(activeEl && topToolbarRef.current?.contains(activeEl));
+      const inSidePrev = Boolean(activeEl && activeEl === prevArrowBtnRef.current);
+      const inSideNext = Boolean(activeEl && activeEl === nextArrowBtnRef.current);
+      const inSideArrow = inSidePrev || inSideNext;
       const inRangeSlider =
         activeEl instanceof HTMLInputElement && activeEl.type === 'range';
 
-      // Hardware TV remote media buttons (Play, Pause, Next, Prev, Stop)
+      const focusZone: ViewerFocusZone = inRangeSlider
+        ? 'scrubber'
+        : inSidePrev
+        ? 'side-prev'
+        : inSideNext
+        ? 'side-next'
+        : inBottomDock
+        ? 'bottom-dock'
+        : inTopToolbar
+        ? 'top-toolbar'
+        : 'stage';
+
+      const effectiveDurationSec = duration || item?.durationSec || 0;
+
+      // Hardware TV remote media buttons (Play, Pause, FastForward, Rewind, Next, Prev, Stop)
       const mediaAction = getMediaRemoteAction(e);
       if (mediaAction) {
         e.preventDefault();
-        if (mediaAction === 'playPause') setIsPlaying((prev) => !prev);
-        else if (mediaAction === 'play') setIsPlaying(true);
-        else if (mediaAction === 'pause') setIsPlaying(false);
-        else if (mediaAction === 'next') goNext();
-        else if (mediaAction === 'prev') goPrev();
-        else if (mediaAction === 'stop') handleCloseViewer();
+        const resolved = resolveMediaRemoteKeyAction(
+          mediaAction,
+          isVideo,
+          effectiveDurationSec
+        );
+        if (resolved.type === 'seek') {
+          stepSeekByDelta(resolved.deltaSec, resolved.pauseVideo);
+          wakeFsChrome(3500);
+        } else if (resolved.type === 'navigate') {
+          if (resolved.direction === 'next') goNext();
+          else goPrev();
+        } else if (resolved.command === 'playPause') {
+          setIsPlaying((prev) => !prev);
+        } else if (resolved.command === 'play') {
+          setIsPlaying(true);
+        } else if (resolved.command === 'pause') {
+          setIsPlaying(false);
+        } else if (resolved.command === 'stop') {
+          handleCloseViewer();
+        }
         return;
       }
 
@@ -1663,6 +1719,10 @@ export function UnifiedMediaViewer({
           document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const curInBottomDock = Boolean(curActive && bottomDockRef.current?.contains(curActive));
         const curInTopToolbar = Boolean(curActive && topToolbarRef.current?.contains(curActive));
+        const curInSideArrow = Boolean(
+          curActive &&
+            (curActive === prevArrowBtnRef.current || curActive === nextArrowBtnRef.current)
+        );
 
         if (isRemoteSeekArmedRef.current) {
           setIsRemoteSeekArmed(false);
@@ -1683,7 +1743,7 @@ export function UnifiedMediaViewer({
           curActive?.blur();
           return;
         }
-        if (curInTopToolbar) {
+        if (curInSideArrow || curInTopToolbar) {
           curActive?.blur();
           return;
         }
@@ -1697,13 +1757,22 @@ export function UnifiedMediaViewer({
         return;
       }
 
-      // TV D-Pad Down: reveal bottom controls (landing on Play/Pause so Right reaches right-side controls immediately)
+      // TV D-Pad Down: Top Toolbar -> Side Arrows (on video) / Stage -> Bottom Dock (Play/Pause)
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         if (isRemoteSeekArmedRef.current) {
           setIsRemoteSeekArmed(false);
         }
         if (inTopToolbar) {
+          if (isVideo && items.length > 1 && nextArrowBtnRef.current) {
+            wakeFsChrome(5500);
+            nextArrowBtnRef.current.focus({ preventScroll: true });
+          } else {
+            activeEl?.blur();
+          }
+          return;
+        }
+        if (inSideArrow) {
           activeEl?.blur();
           return;
         }
@@ -1720,7 +1789,7 @@ export function UnifiedMediaViewer({
         return;
       }
 
-      // TV D-Pad Up: from any filmstrip thumbnail always land on Play/Pause; otherwise climb dock rows -> stage -> top toolbar
+      // TV D-Pad Up: Filmstrip -> Play/Pause -> Stage -> Side Arrows (on video) -> Top Toolbar
       if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (isRemoteSeekArmedRef.current) {
@@ -1742,6 +1811,17 @@ export function UnifiedMediaViewer({
           }
           return;
         }
+        if (inSideArrow && topToolbarRef.current) {
+          moveSpatialFocus('down', topToolbarRef.current);
+          return;
+        }
+        if (!inTopToolbar && isVideo && items.length > 1 && nextArrowBtnRef.current) {
+          wakeFsChrome(5500);
+          window.setTimeout(() => {
+            nextArrowBtnRef.current?.focus({ preventScroll: true });
+          }, 40);
+          return;
+        }
         if (!inTopToolbar && topToolbarRef.current) {
           if (isFullscreenRef.current) {
             window.setTimeout(() => {
@@ -1756,57 +1836,53 @@ export function UnifiedMediaViewer({
         return;
       }
 
-      // Left / Right: on scrubber, ONLY seek after pressing OK; otherwise move along the focused bar or switch items
-      if (e.key === 'ArrowRight') {
-        if (inRangeSlider) {
-          e.preventDefault();
-          peekBottomDock(6500);
-          if (isRemoteSeekArmedRef.current) {
-            const stepSec = (duration || item?.durationSec || 0) > 60 ? 10 : 5;
-            stepSeekByDelta(stepSec);
-          } else {
-            showSeekBadge('Premi OK per spostarti nel video');
-          }
-          return;
-        }
-        if (inBottomDock && bottomDockRef.current) {
-          e.preventDefault();
-          peekBottomDock(6500);
-          moveSpatialFocus('right', bottomDockRef.current);
-          return;
-        }
-        if (inTopToolbar && topToolbarRef.current) {
-          e.preventDefault();
-          moveSpatialFocus('right', topToolbarRef.current);
-          return;
-        }
+      // Left / Right: on video stage seek forward/backward; on photo stage change item;
+      // on side arrows toggle between left/right side arrow; on bars move spatial focus.
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const direction = e.key === 'ArrowRight' ? 'right' : 'left';
+        const resolved = resolveHorizontalArrowAction({
+          direction,
+          isVideo,
+          durationSec: effectiveDurationSec,
+          focusZone,
+          isRemoteSeekArmed: isRemoteSeekArmedRef.current,
+        });
         e.preventDefault();
-        goNext();
-      } else if (e.key === 'ArrowLeft') {
-        if (inRangeSlider) {
-          e.preventDefault();
-          peekBottomDock(6500);
-          if (isRemoteSeekArmedRef.current) {
-            const stepSec = (duration || item?.durationSec || 0) > 60 ? 10 : 5;
-            stepSeekByDelta(-stepSec);
+
+        if (resolved.type === 'seek') {
+          if (focusZone === 'scrubber') {
+            peekBottomDock(6500);
           } else {
-            showSeekBadge('Premi OK per spostarti nel video');
+            wakeFsChrome(3500);
           }
-          return;
-        }
-        if (inBottomDock && bottomDockRef.current) {
-          e.preventDefault();
+          stepSeekByDelta(resolved.deltaSec, resolved.pauseVideo);
+        } else if (resolved.type === 'navigate') {
+          if (resolved.direction === 'next') goNext();
+          else goPrev();
+        } else if (resolved.type === 'focus-side') {
+          wakeFsChrome(5500);
+          if (resolved.side === 'prev') {
+            prevArrowBtnRef.current?.focus({ preventScroll: true });
+          } else {
+            nextArrowBtnRef.current?.focus({ preventScroll: true });
+          }
+        } else if (resolved.type === 'spatial-focus') {
+          if (resolved.zone === 'bottom-dock' && bottomDockRef.current) {
+            peekBottomDock(6500);
+            moveSpatialFocus(resolved.direction, bottomDockRef.current);
+          } else if (resolved.zone === 'top-toolbar' && topToolbarRef.current) {
+            moveSpatialFocus(resolved.direction, topToolbarRef.current);
+          }
+        } else if (resolved.type === 'hint') {
           peekBottomDock(6500);
-          moveSpatialFocus('left', bottomDockRef.current);
-          return;
+          showSeekBadge(resolved.message);
         }
-        if (inTopToolbar && topToolbarRef.current) {
-          e.preventDefault();
-          moveSpatialFocus('left', topToolbarRef.current);
-          return;
-        }
+        return;
+      } else if (isOkKeyEvent(e) && inSideArrow) {
         e.preventDefault();
-        goPrev();
+        wakeFsChrome(4500);
+        if (inSidePrev) goPrev();
+        else goNext();
       } else if (isOkKeyEvent(e) && inRangeSlider) {
         // TV Remote OK/Center button pauses video to seek with ← / →, then resumes playback on second OK
         e.preventDefault();
@@ -1845,7 +1921,7 @@ export function UnifiedMediaViewer({
           setIsRemoteSeekArmed(true);
           showSeekBadge('In pausa · ← / → per spostarti · OK per riprendere');
         }
-      } else if (isOkKeyEvent(e) && !inBottomDock && !inTopToolbar) {
+      } else if (isOkKeyEvent(e) && focusZone === 'stage') {
         // TV Remote OK/Center button toggles Play/Pause when focused on stage
         e.preventDefault();
         setIsPlaying((prev) => !prev);
@@ -1900,6 +1976,7 @@ export function UnifiedMediaViewer({
     goNext,
     goPrev,
     item,
+    items.length,
     isVideo,
     duration,
     handleCloseViewer,
@@ -2074,9 +2151,9 @@ export function UnifiedMediaViewer({
         }
       }}
     >
-      {/* Top continuous progress hairline (GPU-composited scaleX, zero layout thrash) */}
+      {/* Top continuous progress hairline (GPU-composited scaleX, opaque track so media never bleeds through) */}
       <div
-        className={`h-[2px] w-full bg-white/10 transition-opacity duration-150 ${
+        className={`h-[2px] w-full bg-[#1C1C21] transition-opacity duration-150 ${
           isFullscreen
             ? chromeVisible
               ? 'absolute inset-x-0 top-0 z-40 opacity-100'
@@ -2097,11 +2174,11 @@ export function UnifiedMediaViewer({
       <div
         ref={topToolbarRef}
         data-tv-no-scroll="true"
-        className={`flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#09090B]/95 px-3 py-2 transition-[transform,opacity] duration-150 ease-out will-change-transform sm:gap-4 sm:px-6 sm:py-3 ${
+        className={`flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#09090B] px-3 pb-2 pt-2.5 transition-[transform,opacity] duration-150 ease-out will-change-transform sm:gap-4 sm:px-6 sm:pb-3 sm:pt-3.5 ${
           isFullscreen
             ? chromeVisible
-              ? 'absolute inset-x-0 top-[2px] z-30 translate-y-0 opacity-100 pointer-events-auto'
-              : 'absolute inset-x-0 top-[2px] z-30 -translate-y-full opacity-0 pointer-events-none'
+              ? 'absolute inset-x-0 top-0 z-30 translate-y-0 opacity-100 pointer-events-auto'
+              : 'absolute inset-x-0 top-0 z-30 -translate-y-full opacity-0 pointer-events-none'
             : ''
         }`}
       >
@@ -2211,31 +2288,41 @@ export function UnifiedMediaViewer({
         >
           {items.length > 1 && (
             <button
+              ref={prevArrowBtnRef}
               type="button"
-              onClick={goPrev}
+              onClick={(e) => {
+                if (e.detail > 0) e.currentTarget.blur();
+                wakeFsChrome(3500);
+                goPrev();
+              }}
               aria-label="Elemento precedente"
-              className={`absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/15 transition-opacity duration-150 hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
+              className={`absolute left-3 top-1/2 z-30 flex h-16 w-16 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/25 bg-black/75 text-white shadow-2xl transition-[opacity,background-color,transform,border-color] duration-150 hover:scale-105 hover:border-white/50 hover:bg-black/90 focus-visible:outline-none focus-visible:border-[#FACC15] focus-visible:ring-4 focus-visible:ring-[#FACC15]/75 sm:left-5 sm:h-20 sm:w-20 ${
                 chromeVisible
                   ? 'opacity-100 pointer-events-auto'
                   : 'opacity-0 pointer-events-none'
               }`}
             >
-              <ChevronLeft className="h-6 w-6" aria-hidden="true" />
+              <ChevronLeft className="h-9 w-9 sm:h-11 sm:w-11" strokeWidth={2.25} aria-hidden="true" />
             </button>
           )}
 
           {items.length > 1 && (
             <button
+              ref={nextArrowBtnRef}
               type="button"
-              onClick={goNext}
+              onClick={(e) => {
+                if (e.detail > 0) e.currentTarget.blur();
+                wakeFsChrome(3500);
+                goNext();
+              }}
               aria-label="Elemento successivo"
-              className={`absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/15 transition-opacity duration-150 hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
+              className={`absolute right-3 top-1/2 z-30 flex h-16 w-16 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/25 bg-black/75 text-white shadow-2xl transition-[opacity,background-color,transform,border-color] duration-150 hover:scale-105 hover:border-white/50 hover:bg-black/90 focus-visible:outline-none focus-visible:border-[#FACC15] focus-visible:ring-4 focus-visible:ring-[#FACC15]/75 sm:right-5 sm:h-20 sm:w-20 ${
                 chromeVisible
                   ? 'opacity-100 pointer-events-auto'
                   : 'opacity-0 pointer-events-none'
               }`}
             >
-              <ChevronRight className="h-6 w-6" aria-hidden="true" />
+              <ChevronRight className="h-9 w-9 sm:h-11 sm:w-11" strokeWidth={2.25} aria-hidden="true" />
             </button>
           )}
 
@@ -3177,7 +3264,7 @@ export function UnifiedMediaViewer({
             <div className="mt-6 border-t border-white/[0.06] pt-4 text-[11px] text-zinc-500">
               <p className="font-medium text-zinc-400">Tastiera e telecomando TV</p>
               <p className="mt-1.5 leading-relaxed">
-                ← / → Cambia elemento · ↓ Mostra controlli · OK / Spazio Pausa/Play · M Audio · T Miniature · I Dettagli · Indietro / ESC Chiudi
+                ← / → Cambia foto (o avanza/arretra nei video) · ↑ Frecce laterali · ↓ Controlli · OK / Spazio Pausa/Play · M Audio · T Miniature · I Dettagli · Indietro / ESC Chiudi
               </p>
             </div>
           </aside>

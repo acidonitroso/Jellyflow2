@@ -25,8 +25,8 @@ import { DEMO_ALBUMS, DEMO_ITEMS } from './data/demoLibrary';
 import {
   authenticateWithApiKey,
   authenticateWithPassword,
+  fetchAllJellyfinMediaItems,
   fetchJellyfinLibraries,
-  fetchJellyfinMediaItems,
   jellyfinCache,
   toggleJellyfinFavorite,
 } from './services/jellyfinApi';
@@ -167,7 +167,9 @@ export default function App() {
   const [jfItems, setJfItems] = useState<MediaItem[]>([]);
   const [jfFolders, setJfFolders] = useState<MediaAlbum[]>([]);
   const [loadingJf, setLoadingJf] = useState(false);
+  const [loadingMoreJf, setLoadingMoreJf] = useState(false);
   const [jfError, setJfError] = useState<string | null>(null);
+  const jfLoadSeqRef = useRef(0);
 
   // Unified Lightbox state
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -553,35 +555,61 @@ export default function App() {
 
   const loadJellyfinCurrentFolder = useCallback(async () => {
     if (!session) return;
+    const reqId = ++jfLoadSeqRef.current;
+    const isStale = () => jfLoadSeqRef.current !== reqId;
     setLoadingJf(true);
+    setLoadingMoreJf(false);
     setJfError(null);
+    let receivedFirstPage = false;
+
     try {
       const favoritesOnly = activeSection === 'favorites';
       const parentId = favoritesOnly ? undefined : currentJfParent?.id;
-      const result = await fetchJellyfinMediaItems(session, {
+      await fetchAllJellyfinMediaItems(session, {
         parentId,
         albumName: currentJfParent?.name || session.serverName,
         recursive: favoritesOnly ? true : recursiveMode,
         sortMode,
         favoritesOnly,
-        limit: 240,
+        shouldCancel: isStale,
+        onProgress: (progress) => {
+          if (isStale()) return;
+          setJfItems(progress.items);
+          setJfFolders(favoritesOnly ? [] : progress.folders);
+          if (!receivedFirstPage) {
+            receivedFirstPage = true;
+            setLoadingJf(false);
+          }
+          setLoadingMoreJf(!progress.isComplete);
+        },
       });
-      setJfItems(result.items);
-      setJfFolders(favoritesOnly ? [] : result.folders);
     } catch (err) {
-      setJfError(
-        err instanceof Error ? err.message : 'Impossibile caricare gli elementi dal server.'
-      );
+      if (isStale()) return;
+      if (!receivedFirstPage) {
+        setJfError(
+          err instanceof Error ? err.message : 'Impossibile caricare gli elementi dal server.'
+        );
+      }
     } finally {
-      setLoadingJf(false);
+      if (!isStale()) {
+        setLoadingJf(false);
+        setLoadingMoreJf(false);
+      }
     }
   }, [session, activeSection, currentJfParent, recursiveMode, sortMode]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session) {
+      jfLoadSeqRef.current += 1;
+      setLoadingMoreJf(false);
+      return;
+    }
     if (activeSection === 'library' || activeSection === 'favorites') {
       void loadJellyfinCurrentFolder();
     }
+    return () => {
+      jfLoadSeqRef.current += 1;
+    };
   }, [session, activeSection, loadJellyfinCurrentFolder]);
 
   // Combined base media list depending on active mode (Jellyfin vs Demo + Local)
@@ -907,6 +935,15 @@ export default function App() {
                   <span className="font-mono tabular-nums text-zinc-300">
                     {counts.photos} foto · {counts.videos} video
                   </span>
+                  {loadingMoreJf && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                        <Loader2 className="h-3 w-3 animate-spin text-[#60A5FA]" aria-hidden="true" />
+                        <span>Caricamento completo della cartella...</span>
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span>Clicca su qualsiasi elemento per lo scorrimento continuo con riproduzione video automatica</span>
                 </div>
@@ -1208,6 +1245,7 @@ export default function App() {
                 items={displayedItems}
                 folders={session && !recursiveMode ? jfFolders : []}
                 density={density}
+                resetKey={`${session?.serverUrl || 'demo'}|${currentJfParent?.id || selectedDemoAlbumId}|${recursiveMode ? '1' : '0'}|${sortMode}|${filterKind}|${searchQuery}`}
                 onOpenItem={(idx) => setViewerIndex(idx)}
                 onOpenFolder={(folder) => {
                   setJfBreadcrumbs((prev) => [...prev, { id: folder.id, name: folder.name }]);

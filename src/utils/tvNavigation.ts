@@ -101,15 +101,17 @@ export function isOkKeyEvent(e: KeyboardEvent): boolean {
  */
 export function getMediaRemoteAction(
   e: KeyboardEvent
-): 'playPause' | 'play' | 'pause' | 'next' | 'prev' | 'stop' | null {
+): 'playPause' | 'play' | 'pause' | 'fastForward' | 'rewind' | 'next' | 'prev' | 'stop' | null {
   const key = e.key;
   const code = e.keyCode;
 
   if (key === 'MediaPlayPause' || code === 179) return 'playPause';
   if (key === 'MediaPlay' || code === 415) return 'play';
   if (key === 'MediaPause' || code === 19) return 'pause';
-  if (key === 'MediaTrackNext' || key === 'MediaFastForward' || code === 417) return 'next';
-  if (key === 'MediaTrackPrevious' || key === 'MediaRewind' || code === 412) return 'prev';
+  if (key === 'MediaFastForward' || code === 417) return 'fastForward';
+  if (key === 'MediaRewind' || code === 412) return 'rewind';
+  if (key === 'MediaTrackNext') return 'next';
+  if (key === 'MediaTrackPrevious') return 'prev';
   if (key === 'MediaStop' || code === 413) return 'stop';
   return null;
 }

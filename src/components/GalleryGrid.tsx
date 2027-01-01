@@ -7,6 +7,7 @@ interface GalleryGridProps {
   items: MediaItem[];
   folders?: MediaAlbum[];
   density: GridDensity;
+  resetKey?: string;
   onOpenItem: (index: number) => void;
   onOpenFolder?: (folder: MediaAlbum) => void;
   onToggleFavorite: (item: MediaItem) => void;
@@ -18,12 +19,13 @@ const GRID_CLASSES: Record<GridDensity, string> = {
   large: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5',
 };
 
-const PAGE_CHUNK = 36;
+const PAGE_CHUNK = 48;
 
 export function GalleryGrid({
   items,
   folders = [],
   density,
+  resetKey,
   onOpenItem,
   onOpenFolder,
   onToggleFavorite,
@@ -31,10 +33,11 @@ export function GalleryGrid({
   const [visibleCount, setVisibleCount] = useState(PAGE_CHUNK);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  // Reset rendered window when item list changes
+  // Reset rendered window ONLY when folder/sort/filter identity changes (never when background pagination appends items)
+  const effectiveResetKey = resetKey ?? (items[0]?.id || 'empty');
   useEffect(() => {
     setVisibleCount(PAGE_CHUNK);
-  }, [items.length, items[0]?.id]);
+  }, [effectiveResetKey]);
 
   // Progressive IntersectionObserver windowing for smooth 60fps scrolling on large Jellyfin libraries
   useEffect(() => {
@@ -46,7 +49,7 @@ export function GalleryGrid({
           setVisibleCount((prev) => Math.min(items.length, prev + PAGE_CHUNK));
         }
       },
-      { rootMargin: '400px' }
+      { rootMargin: '600px' }
     );
     observer.observe(node);
     return () => observer.disconnect();

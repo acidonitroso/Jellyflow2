@@ -7,6 +7,10 @@ import type {
   SortMode,
 } from '../types/media';
 import {
+  paginateJellyfinItems,
+  type PaginatedMediaProgress,
+} from '../utils/jellyfinPagination';
+import {
   isAndroidTV,
   isStandaloneDirectTVApp,
   isTVPlatform,
@@ -591,6 +595,7 @@ export interface FetchItemsResult {
   items: MediaItem[];
   folders: MediaAlbum[];
   totalCount: number;
+  returnedCount: number;
 }
 
 export async function fetchJellyfinMediaItems(
@@ -847,10 +852,59 @@ export async function fetchJellyfinMediaItems(
     items,
     folders,
     totalCount: data.TotalRecordCount ?? items.length,
+    returnedCount: (data.Items || []).length,
   };
 
   jellyfinCache.set(cacheKey, result, 90_000);
   return result;
+}
+
+export async function fetchAllJellyfinMediaItems(
+  session: JellyfinSession,
+  params: {
+    parentId?: string;
+    albumName?: string;
+    recursive: boolean;
+    sortMode: SortMode;
+    favoritesOnly?: boolean;
+    shouldCancel?: () => boolean;
+    onProgress?: (progress: PaginatedMediaProgress) => void;
+  }
+): Promise<PaginatedMediaProgress> {
+  const fullCacheKey = `all-items:${session.serverUrl}:${session.userId}:${
+    params.parentId || 'all'
+  }:${params.recursive ? 'r1' : 'r0'}:${params.sortMode}:${
+    params.favoritesOnly ? 'fav1' : 'fav0'
+  }`;
+
+  const cached = jellyfinCache.get<PaginatedMediaProgress>(fullCacheKey);
+  if (cached) {
+    params.onProgress?.(cached);
+    return cached;
+  }
+
+  const finalResult = await paginateJellyfinItems({
+    firstPageSize: 250,
+    nextPageSize: 500,
+    shouldCancel: params.shouldCancel,
+    onProgress: params.onProgress,
+    fetchPage: (startIndex, limit) =>
+      fetchJellyfinMediaItems(session, {
+        parentId: params.parentId,
+        albumName: params.albumName,
+        recursive: params.recursive,
+        sortMode: params.sortMode,
+        favoritesOnly: params.favoritesOnly,
+        startIndex,
+        limit,
+      }),
+  });
+
+  if (finalResult.isComplete && !params.shouldCancel?.()) {
+    jellyfinCache.set(fullCacheKey, finalResult, 120_000);
+  }
+
+  return finalResult;
 }
 
 export async function toggleJellyfinFavorite(
