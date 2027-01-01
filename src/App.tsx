@@ -154,7 +154,7 @@ export default function App() {
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
   const [sortMode, setSortMode] = useState<SortMode>('date-desc');
   const [searchQuery, setSearchQuery] = useState('');
-  const [recursiveMode, setRecursiveMode] = useState(true);
+  const [recursiveMode, setRecursiveMode] = useState(false);
 
   // Demo + Local uploaded items state
   const [demoItems, setDemoItems] = useState<MediaItem[]>(DEMO_ITEMS);
@@ -1037,11 +1037,15 @@ export default function App() {
                     onClick={() => setRecursiveMode((prev) => !prev)}
                     className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                       recursiveMode
-                        ? 'border-[#2563EB]/60 bg-[#2563EB]/15 text-zinc-100'
-                        : 'border-white/[0.08] bg-[#111114] text-zinc-400 hover:text-zinc-200'
+                        ? 'border-white/[0.08] bg-[#111114] text-zinc-300 hover:text-white'
+                        : 'border-[#2563EB]/60 bg-[#2563EB]/15 text-zinc-100'
                     }`}
                   >
-                    <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                    {recursiveMode ? (
+                      <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
                     <span>{recursiveMode ? 'Flusso unico ricorsivo' : 'Vista per cartelle'}</span>
                   </button>
                 )}
